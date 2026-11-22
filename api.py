@@ -27,6 +27,7 @@ from src.market_service import MarketTickerService
 from src.ticker_detection import SmartTickerDetector, instrument_registry
 from src.market_impact import MarketImpactPredictor
 from src.alerts import AlertEngine
+from src.prediction_service import ForexPredictionService
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("signalflow-api")
@@ -65,6 +66,7 @@ pipeline = SignalFlowPipeline(
 rss_service = RSSIngestionService()
 review_service = ReviewService(db=db)
 market_service = MarketTickerService()
+prediction_service = ForexPredictionService(database=db)
 
 
 # -----------------------------------------------------------------------------
@@ -922,6 +924,85 @@ def analyze_article_intelligence(
 def get_intelligence_statistics() -> Dict[str, Any]:
     """Returns high-level statistics across all intelligence signals and alerts."""
     return db.get_intelligence_statistics()
+
+
+# -----------------------------------------------------------------------------
+# Quantitative Forex Price Prediction & Intelligence Endpoints
+# -----------------------------------------------------------------------------
+@app.get("/api/prediction/pairs")
+def get_prediction_pairs() -> List[Dict[str, Any]]:
+    """
+    Returns supported forex currency pairs and precious metals (XAU/USD)
+    with live quotes, 24h variation, pip sizes, and asset classification.
+    """
+    try:
+        return prediction_service.get_supported_instruments()
+    except Exception as e:
+        logger.error(f"Error fetching prediction pairs: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/prediction/forecast/{symbol:path}")
+def get_forex_forecast(
+    symbol: str = Path(..., description="Forex pair (e.g. EUR/USD, GBP/USD, XAU/USD)"),
+    timeframe: str = Query("15m", description="Timeframe: 15m, 1h, 4h, 1D, 1W"),
+) -> Dict[str, Any]:
+    """
+    Executes real-time inference using timeframe-specific models.
+    Returns expected return, numerical target settlement price,
+    quantile uncertainty intervals (q10, q50, q90), and model ablation metrics.
+    """
+    try:
+        return prediction_service.get_live_forecast(symbol=symbol, timeframe=timeframe)
+    except Exception as e:
+        logger.error(f"Error generating forecast for {symbol} ({timeframe}): {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/prediction/candles/{symbol:path}")
+def get_forex_candles(
+    symbol: str = Path(..., description="Forex pair or metal symbol"),
+    timeframe: str = Query("15m", description="Timeframe: 15m, 1h, 4h, 1D, 1W"),
+    count: int = Query(100, ge=10, le=500, description="Number of candles"),
+) -> List[Dict[str, Any]]:
+    """
+    Returns historical OHLCV candles formatted for chart display.
+    """
+    try:
+        return prediction_service.get_candles(symbol=symbol, timeframe=timeframe, count=count)
+    except Exception as e:
+        logger.error(f"Error fetching candles for {symbol}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/prediction/ablation/{symbol:path}")
+def get_ablation_analytics(
+    symbol: str = Path(..., description="Forex pair symbol"),
+    timeframe: str = Query("15m", description="Timeframe: 15m, 1h, 4h, 1D, 1W"),
+) -> Dict[str, Any]:
+    """
+    Executes walk-forward backtest comparing News-Aware model vs Market-Only model.
+    Returns comparative directional accuracy, MAE reduction, and alpha lift.
+    """
+    try:
+        return prediction_service.get_ablation_analytics(symbol=symbol, timeframe=timeframe)
+    except Exception as e:
+        logger.error(f"Error computing ablation analytics for {symbol}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/prediction/performance")
+def get_prediction_performance(
+    symbol: Optional[str] = Query(None, description="Filter by pair"),
+) -> Dict[str, Any]:
+    """
+    Returns live prediction accountability scorecard, win rate %, and recent audit ledger records.
+    """
+    try:
+        return prediction_service.get_performance_overview(symbol=symbol)
+    except Exception as e:
+        logger.error(f"Error fetching prediction performance: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 if __name__ == "__main__":

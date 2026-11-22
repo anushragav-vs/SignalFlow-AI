@@ -289,3 +289,150 @@ export interface AppConfig {
   disclaimer: string;
   tags?: string[];
 }
+
+// -----------------------------------------------------------------------------
+// Quantitative Forex Intelligence & Price Prediction Types
+// -----------------------------------------------------------------------------
+export type PredictionTimeframe = '15m' | '1h' | '4h' | '1D' | '1W';
+
+export interface ForexInstrument {
+  symbol: string;
+  name: string;
+  base_currency: string;
+  quote_currency: string;
+  pip_size: number;
+  asset_class: 'forex' | 'commodity' | string;
+  is_commodity: boolean;
+  price: number;
+  change_pct_24h?: number;
+  bid?: number;
+  ask?: number;
+  spread?: number;
+  timestamp: string;
+  provider: string;
+}
+
+export interface ForexPredictionResult {
+  symbol: string;
+  timeframe: string;
+  timestamp: string;
+  current_price: number;
+  direction: 'Bullish' | 'Bearish' | 'Sideways';
+  direction_probabilities: {
+    Bullish: number;
+    Bearish: number;
+    Sideways: number;
+  };
+  confidence: number;
+  expected_return: number;
+  expected_return_pct: number;
+  target_price: number;
+  quantile_10: number;
+  quantile_50: number;
+  quantile_90: number;
+  target_price_lower: number;
+  target_price_upper: number;
+  model_name: string;
+  is_news_aware: boolean;
+  features_count: number;
+  metadata?: Record<string, any>;
+}
+
+export interface ForexCandleData {
+  symbol: string;
+  timeframe: string;
+  timestamp: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  is_complete: boolean;
+  provider: string;
+}
+
+export interface PredictionResponse {
+  symbol: string;
+  timeframe: string;
+  timestamp: string;
+  current_price: number;
+  base_price?: number;
+  provider?: string;
+  data_freshness?: 'Live' | 'Delayed' | 'Stale' | 'Unavailable' | string;
+  data_freshness_detail?: string;
+  last_candle_timestamp?: string;
+  forecast: ForexPredictionResult;
+  market_only_forecast: ForexPredictionResult;
+  ablation: {
+    return_delta_pct: number;
+    confidence_delta: number;
+    models_agree: boolean;
+    sentiment_bias: string;
+  };
+  top_features: Record<string, any>;
+  candles: ForexCandleData[];
+}
+
+export interface AblationScorecard {
+  mae: number;
+  rmse: number;
+  correlation: number;
+  directional_accuracy: number;
+  precision_macro: number;
+  recall_macro: number;
+  f1_macro: number;
+  brier_score: number;
+  picp?: number;
+  mpiw?: number;
+}
+
+export interface AblationAnalytics {
+  status: string;
+  symbol: string;
+  timeframe: string;
+  samples_evaluated: number;
+  news_aware?: AblationScorecard;
+  market_only?: AblationScorecard;
+  comparative_lift?: {
+    directional_accuracy_lift_pct: number;
+    mae_reduction_pct: number;
+    information_coefficient_lift: number;
+    brier_score_improvement: number;
+    sentiment_alpha_confirmed: boolean;
+  };
+}
+
+export interface PredictionLedgerRecord {
+  id: number;
+  symbol: string;
+  timeframe: string;
+  prediction_timestamp: string;
+  horizon_timestamp: string;
+  current_price: number;
+  predicted_direction: 'Bullish' | 'Bearish' | 'Sideways';
+  predicted_return: number;
+  predicted_target_price: number;
+  quantile_10: number;
+  quantile_90: number;
+  realized_price: number | null;
+  realized_return: number | null;
+  realized_direction: string | null;
+  is_direction_correct: boolean | null;
+  is_within_interval: boolean | null;
+  is_settled: boolean;
+  is_news_aware: boolean;
+}
+
+export interface PredictionPerformanceOverview {
+  scorecard: {
+    total_predictions_logged: number;
+    settled_predictions_count: number;
+    pending_predictions_count: number;
+    live_directional_accuracy_pct: number;
+    live_interval_coverage_pct: number;
+    sample_size_status?: 'low_sample_size' | 'accumulating' | 'sufficient' | string;
+    sample_size_label?: string;
+    evaluation_period?: string;
+  };
+  recent_predictions: PredictionLedgerRecord[];
+}

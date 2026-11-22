@@ -37,6 +37,8 @@ test_signalflow_temp.db
 gemini_test_result.json
 bedrock_test_result.json
 checkpoints/
+data/models/*.joblib
+!data/models/.gitkeep
 
 # OS and IDE files
 .DS_Store

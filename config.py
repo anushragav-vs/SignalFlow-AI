@@ -51,6 +51,11 @@ class AppConfig:
     gemini_model_id: str = os.environ.get("GEMINI_MODEL_ID", "gemini-3.5-flash-lite")
     gemini_timeout_sec: int = int(os.environ.get("GEMINI_TIMEOUT_SEC", "30"))
 
+    # Forex & Commodity Market Data Configuration (Twelve Data & Providers)
+    twelve_data_api_key: Optional[str] = os.environ.get("TWELVE_DATA_API_KEY")
+    forex_provider_default: str = os.environ.get("FOREX_PROVIDER_DEFAULT", "twelvedata")
+    forex_rate_limit_per_min: int = int(os.environ.get("FOREX_RATE_LIMIT_PER_MIN", "8"))
+
     # Persistence
     sqlite_db_path: str = os.environ.get("SQLITE_DB_PATH", "signalflow.db")
 
@@ -75,6 +80,21 @@ class AppConfig:
         if not self.gemini_api_key or not self.gemini_api_key.strip():
             return "NOT_CONFIGURED"
         k = self.gemini_api_key.strip()
+        if len(k) <= 8:
+            return "********"
+        return f"{k[:4]}...{k[-4:]} ({len(k)} chars)"
+
+    def is_twelve_data_configured(self) -> bool:
+        return bool(self.twelve_data_api_key and self.twelve_data_api_key.strip())
+
+    def get_masked_twelve_data_key(self) -> str:
+        """
+        Returns masked representation of Twelve Data API key for health check display.
+        Never reveals the full key.
+        """
+        if not self.twelve_data_api_key or not self.twelve_data_api_key.strip():
+            return "NOT_CONFIGURED"
+        k = self.twelve_data_api_key.strip()
         if len(k) <= 8:
             return "********"
         return f"{k[:4]}...{k[-4:]} ({len(k)} chars)"

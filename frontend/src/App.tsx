@@ -8,6 +8,7 @@ import type { NavTab } from './components/layout/Sidebar';
 import { NewsStreamPage } from './features/news/NewsStreamPage';
 import { OverviewPage } from './features/overview/OverviewPage';
 import { MarketIntelligencePage } from './features/intelligence/MarketIntelligencePage';
+import { PricePredictionPage } from './features/prediction/PricePredictionPage';
 import { AnalysisPage } from './features/analysis/AnalysisPage';
 import { ReviewQueuePage } from './features/review-queue/ReviewQueuePage';
 import { PerformancePage } from './features/performance/PerformancePage';
@@ -237,6 +238,11 @@ export const App: React.FC = () => {
                   onRefreshAll={() => loadData(true)}
                   onSelectStock={setSelectedStock}
                 />
+              )}
+
+              {/* Tab 3: Quantitative Forex Price Prediction */}
+              {activeTab === 'prediction' && (
+                <PricePredictionPage />
               )}
 
               {/* Tab 2: Overview Dashboard */}

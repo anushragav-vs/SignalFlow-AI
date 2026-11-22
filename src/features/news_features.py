@@ -1,0 +1,216 @@
+"""
+SignalFlow AI - News-Sentiment Quantitative Feature Engineering
+Aligns Strands Decider 2B sentiment and Google Gemini institutional risk metrics
+with OHLCV price series under STRICT ZERO-LOOKAHEAD constraints.
+No future news article timestamp is ever visible to any candle row.
+"""
+
+import json
+import logging
+from bisect import bisect_right
+from datetime import datetime, timezone, timedelta
+from typing import List, Dict, Any, Optional, Set
+import numpy as np
+import pandas as pd
+
+from src.forex_data.base import normalize_forex_symbol
+
+logger = logging.getLogger(__name__)
+
+CURRENCY_CENTRAL_BANK_KEYWORDS = {
+    "EUR": {"ecb", "lagarde", "eurozone", "european central bank", "euro", "bund"},
+    "USD": {"fed", "federal reserve", "powell", "fomc", "treasury", "cpi", "nfp", "dollar"},
+    "GBP": {"boe", "bank of england", "bailey", "gilt", "pound", "sterling", "uk inflation"},
+    "JPY": {"boj", "bank of japan", "ueda", "yen", "jgb", "yield curve control"},
+    "AUD": {"rba", "reserve bank of australia", "bullock", "aussie"},
+    "CAD": {"boc", "bank of canada", "macklem", "loonie"},
+    "CHF": {"snb", "swiss national bank", "jordan", "franc"},
+    "NZD": {"rbnz", "reserve bank of new zealand", "kiwi"},
+    "XAU": {"gold", "bullion", "precious metal", "safe haven", "xau"},
+}
+
+
+class AlignedNewsSignal:
+    """Lightweight representation of an ingested and evaluated news signal."""
+
+    def __init__(self, data: Dict[str, Any]):
+        self.signal_id = data.get("id")
+        self.timestamp = self._parse_iso(data.get("timestamp", ""))
+        self.headline = (data.get("headline") or "").lower()
+        self.sentiment = data.get("decider_sentiment", "Neutral")
+        self.confidence = float(data.get("decider_confidence") or 0.5)
+        self.impact_score = float(data.get("impact_score") or 0.0)
+        self.risk_level = data.get("institutional_risk_level", "LOW")
+
+        # Parse JSON fields
+        self.affected_instruments: Set[str] = set()
+        aff = data.get("affected_instruments_json")
+        if aff:
+            try:
+                parsed = json.loads(aff)
+                if isinstance(parsed, list):
+                    for item in parsed:
+                        if isinstance(item, str):
+                            self.affected_instruments.add(normalize_forex_symbol(item))
+                        elif isinstance(item, dict) and "symbol" in item:
+                            self.affected_instruments.add(normalize_forex_symbol(item["symbol"]))
+            except Exception:
+                pass
+
+        self.currencies: Set[str] = set()
+        curr = data.get("currencies_json")
+        if curr:
+            try:
+                parsed_c = json.loads(curr)
+                if isinstance(parsed_c, list):
+                    self.currencies.update(c.upper() for c in parsed_c if isinstance(c, str))
+            except Exception:
+                pass
+
+        # Numerical polarity: Bullish (+1), Bearish (-1), Neutral/Noise (0)
+        s_lower = self.sentiment.lower()
+        if "bull" in s_lower:
+            self.polarity = 1.0
+        elif "bear" in s_lower:
+            self.polarity = -1.0
+        else:
+            self.polarity = 0.0
+
+    def _parse_iso(self, ts_str: str) -> datetime:
+        for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+            try:
+                return datetime.strptime(ts_str.replace("+00:00", "Z"), fmt).replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+        return datetime.now(timezone.utc)
+
+    def is_relevant_to_instrument(self, symbol: str) -> bool:
+        """Determines if news impacts the target instrument or its currency components."""
+        norm_sym = normalize_forex_symbol(symbol)
+        if norm_sym in self.affected_instruments:
+            return True
+
+        # Check currencies
+        if "/" in norm_sym:
+            base, quote = norm_sym.split("/")
+            if base in self.currencies or quote in self.currencies:
+                return True
+
+            # Check keyword heuristics
+            base_kw = CURRENCY_CENTRAL_BANK_KEYWORDS.get(base, set())
+            quote_kw = CURRENCY_CENTRAL_BANK_KEYWORDS.get(quote, set())
+            for kw in base_kw | quote_kw:
+                if kw in self.headline:
+                    return True
+
+        if norm_sym == "XAU/USD":
+            for kw in CURRENCY_CENTRAL_BANK_KEYWORDS["XAU"]:
+                if kw in self.headline:
+                    return True
+
+        return False
+
+
+def compute_news_features_for_series(
+    df: pd.DataFrame,
+    symbol: str,
+    raw_signals: List[Dict[str, Any]],
+    half_life_hours: float = 12.0,
+) -> pd.DataFrame:
+    """
+    Computes zero-lookahead news features for every row in df.
+    For candle at index i with timestamp T_i:
+    Only signals with timestamp <= T_i are accessible.
+    """
+    if df.empty or "timestamp" not in df.columns:
+        return df
+
+    norm_sym = normalize_forex_symbol(symbol)
+    parsed_signals = [AlignedNewsSignal(s) for s in raw_signals]
+    relevant_signals = [s for s in parsed_signals if s.is_relevant_to_instrument(norm_sym)]
+    # Sort signals chronologically
+    relevant_signals.sort(key=lambda s: s.timestamp)
+
+    signal_timestamps = [s.timestamp for s in relevant_signals]
+    lambda_decay = np.log(2.0) / (half_life_hours * 3600.0)  # decay per second
+
+    n_rows = len(df)
+    decayed_sentiments = np.zeros(n_rows, dtype=float)
+    news_count_6h = np.zeros(n_rows, dtype=float)
+    news_count_24h = np.zeros(n_rows, dtype=float)
+    impact_sum_6h = np.zeros(n_rows, dtype=float)
+    impact_sum_24h = np.zeros(n_rows, dtype=float)
+    net_sentiment_24h = np.zeros(n_rows, dtype=float)
+    max_impact_24h = np.zeros(n_rows, dtype=float)
+    has_critical_event_24h = np.zeros(n_rows, dtype=float)
+    hours_since_last_news = np.full(n_rows, 72.0, dtype=float)
+
+    timestamps = pd.to_datetime(df["timestamp"]).dt.tz_localize(None).dt.tz_localize(timezone.utc)
+
+    for i, candle_ts in enumerate(timestamps):
+        candle_dt = candle_ts.to_pydatetime()
+
+        # Strict Zero Lookahead: Find the rightmost signal with timestamp <= candle_dt
+        cutoff_idx = bisect_right(signal_timestamps, candle_dt)
+        visible_signals = relevant_signals[:cutoff_idx]
+
+        if not visible_signals:
+            continue
+
+        # Most recent visible signal
+        last_sig = visible_signals[-1]
+        diff_h = (candle_dt - last_sig.timestamp).total_seconds() / 3600.0
+        hours_since_last_news[i] = min(max(diff_h, 0.0), 72.0)
+
+        # Time-decayed sentiment aggregation
+        decay_sum = 0.0
+        count_6 = 0
+        count_24 = 0
+        imp_6 = 0.0
+        imp_24 = 0.0
+        net_24 = 0.0
+        max_imp_24 = 0.0
+        crit_24 = 0.0
+
+        for sig in visible_signals:
+            age_sec = (candle_dt - sig.timestamp).total_seconds()
+            if age_sec < 0:
+                continue  # Extra safety against lookahead
+
+            # Exponential decay
+            weight = np.exp(-lambda_decay * age_sec)
+            decay_sum += sig.polarity * sig.confidence * weight
+
+            age_hours = age_sec / 3600.0
+            if age_hours <= 6.0:
+                count_6 += 1
+                imp_6 += sig.impact_score
+            if age_hours <= 24.0:
+                count_24 += 1
+                imp_24 += sig.impact_score
+                net_24 += sig.polarity
+                if sig.impact_score > max_imp_24:
+                    max_imp_24 = sig.impact_score
+                if sig.impact_score >= 80 or sig.risk_level in ["HIGH", "CRITICAL"]:
+                    crit_24 = 1.0
+
+        decayed_sentiments[i] = decay_sum
+        news_count_6h[i] = count_6
+        news_count_24h[i] = count_24
+        impact_sum_6h[i] = imp_6
+        impact_sum_24h[i] = imp_24
+        net_sentiment_24h[i] = net_24
+        max_impact_24h[i] = max_imp_24
+        has_critical_event_24h[i] = crit_24
+
+    df["news_decayed_sentiment"] = decayed_sentiments
+    df["news_count_6h"] = news_count_6h
+    df["news_count_24h"] = news_count_24h
+    df["news_impact_sum_6h"] = impact_sum_6h
+    df["news_impact_sum_24h"] = impact_sum_24h
+    df["news_net_sentiment_24h"] = net_sentiment_24h
+    df["news_max_impact_24h"] = max_impact_24h
+    df["news_has_critical_event_24h"] = has_critical_event_24h
+    df["news_hours_since_last"] = hours_since_last_news
+
+    return df

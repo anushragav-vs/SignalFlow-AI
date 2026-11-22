@@ -12,6 +12,11 @@ import type {
   MarketAlert,
   AlertRule,
   IntelligenceStats,
+  ForexInstrument,
+  PredictionResponse,
+  ForexCandleData,
+  AblationAnalytics,
+  PredictionPerformanceOverview,
 } from '../types';
 
 const API_BASE = '/api';
@@ -186,4 +191,25 @@ export const api = {
 
   getIntelligenceStatistics: () =>
     fetchJson<IntelligenceStats>(`${API_BASE}/intelligence/statistics`),
+
+  // Quantitative Forex Intelligence & Price Prediction Endpoints
+  getPredictionPairs: () =>
+    fetchJson<ForexInstrument[]>(`${API_BASE}/prediction/pairs`),
+
+  getForexForecast: (symbol: string, timeframe: string = '15m') =>
+    fetchJson<PredictionResponse>(`${API_BASE}/prediction/forecast/${encodeURIComponent(symbol)}?timeframe=${timeframe}`),
+
+  getForexCandles: (symbol: string, timeframe: string = '15m', count: number = 100) =>
+    fetchJson<ForexCandleData[]>(`${API_BASE}/prediction/candles/${encodeURIComponent(symbol)}?timeframe=${timeframe}&count=${count}`),
+
+  getAblationAnalytics: (symbol: string, timeframe: string = '15m') =>
+    fetchJson<AblationAnalytics>(`${API_BASE}/prediction/ablation/${encodeURIComponent(symbol)}?timeframe=${timeframe}`),
+
+  getPredictionPerformance: (symbol?: string) => {
+    const q = symbol ? `?symbol=${encodeURIComponent(symbol)}` : '';
+    return fetchJson<PredictionPerformanceOverview>(`${API_BASE}/prediction/performance${q}`);
+  },
 };
+
+export const apiClient = api;
+export default api;

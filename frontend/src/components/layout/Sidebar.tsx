@@ -8,11 +8,12 @@ import {
   Settings,
   Scale,
   Radar,
+  TrendingUp,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
 
-export type NavTab = 'news' | 'intelligence' | 'overview' | 'analysis' | 'review' | 'performance' | 'settings';
+export type NavTab = 'news' | 'intelligence' | 'prediction' | 'overview' | 'analysis' | 'review' | 'performance' | 'settings';
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -40,6 +41,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: unreadAlertCount > 0 ? unreadAlertCount : null,
       badgeColor: 'bg-rose-500/20 text-rose-400 border border-rose-500/30',
     },
+    { id: 'prediction' as NavTab, label: 'Price Prediction', icon: TrendingUp, badge: null },
     { id: 'overview' as NavTab, label: 'Overview', icon: LayoutDashboard, badge: null },
     { id: 'analysis' as NavTab, label: 'Gemini Intel', icon: BrainCircuit, badge: null },
     {
