@@ -485,7 +485,27 @@ signalflow-ai/
 
 ---
 
-## 12. License & Author
+## 12. Rust Policy Gatekeeper (Optional Native Acceleration)
+
+Deterministic headline normalization, 3-tier SHA-256 deduplication, confidence validation, policy routing, and bounded parallel batch evaluation live in [`rust-policy/`](rust-policy/Cargo.toml) with an adapter in [`src/rust_policy_adapter.py`](src/rust_policy_adapter.py). See [`docs/rust_migration.md`](docs/rust_migration.md) for architecture details, parity guarantees, and benchmark results.
+
+- **Prerequisites**: Rust toolchain (`rustup`, `rustc`, `cargo`), `maturin>=1.7,<2.0`, and (on Windows) Visual Studio C++ Build Tools (`link.exe` + Windows SDK).
+- **Compile PyO3 extension**:
+  ```bash
+  maturin develop --manifest-path rust-policy/Cargo.toml --release
+  ```
+- **Run Rust, parity & benchmark commands**:
+  ```bash
+  cargo test --manifest-path rust-policy/Cargo.toml
+  REQUIRE_RUST_EXTENSION=1 pytest tests/test_rust_policy_parity.py tests/test_rust_policy_adapter.py -v
+  python scripts/benchmark_rust_policy.py --iterations 40 --warmup 5
+  ```
+- **Feature Flags**: Controlled via `RUST_POLICY_ENABLED=false` (default) and `RUST_POLICY_FALLBACK_TO_PYTHON=true` in `.env` (template in [`.env.example`](.env.example)).
+- **Troubleshooting**: If native linking is unavailable on Windows or blocked by Smart App Control, leave `RUST_POLICY_ENABLED=false` (Python fallback enforces the same safety rules and boundaries) or run the Rust suite on Linux/WSL2/CI.
+
+---
+
+## 13. License & Author
 
 Distributed under the [MIT License](LICENSE).  
 Developed by **[Anush Ragav V S](https://github.com/anushragav-vs)**.

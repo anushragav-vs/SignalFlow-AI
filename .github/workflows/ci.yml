@@ -25,7 +25,56 @@ jobs:
 
       - name: Run offline Python unit & integration tests
         run: |
-          pytest tests/test_quant_validation.py tests/test_quant_research.py tests/test_quant_performance.py tests/test_quant_api.py tests/test_forex_data.py tests/test_feature_pipeline.py tests/test_prediction_models.py tests/test_metrics.py tests/test_database.py tests/test_deduplication.py tests/test_market_impact.py tests/test_ticker_detection.py tests/test_classification.py tests/test_gemini.py tests/test_intelligence_pipeline.py tests/test_pipeline.py tests/test_rss.py
+          pytest tests/test_quant_validation.py tests/test_quant_research.py tests/test_quant_performance.py tests/test_quant_api.py tests/test_forex_data.py tests/test_feature_pipeline.py tests/test_prediction_models.py tests/test_metrics.py tests/test_database.py tests/test_deduplication.py tests/test_market_impact.py tests/test_ticker_detection.py tests/test_classification.py tests/test_gemini.py tests/test_intelligence_pipeline.py tests/test_pipeline.py tests/test_rss.py tests/test_rust_policy_adapter.py tests/test_rust_policy_parity.py
+
+  rust-policy-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path rust-policy/Cargo.toml --check
+
+      - name: Run cargo check
+        run: cargo check --manifest-path rust-policy/Cargo.toml --all-targets
+
+      - name: Run cargo clippy
+        run: cargo clippy --manifest-path rust-policy/Cargo.toml --all-targets -- -D warnings
+
+      - name: Run Rust crate unit & integration tests
+        run: cargo test --manifest-path rust-policy/Cargo.toml
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies and maturin
+        run: |
+          python -m pip install --upgrade pip
+          pip install "maturin>=1.7,<2.0" pytest
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+
+      - name: Run cargo clippy with PyO3 bindings
+        run: cargo clippy --manifest-path rust-policy/Cargo.toml --lib --features python -- -D warnings
+
+      - name: Build PyO3 extension with maturin develop
+        run: maturin develop --manifest-path rust-policy/Cargo.toml --release
+
+      - name: Run compiled PyO3 parity & adapter tests
+        run: REQUIRE_RUST_EXTENSION=1 pytest tests/test_rust_policy_parity.py tests/test_rust_policy_adapter.py -v
+
+      - name: Verify Python fallback remains functional
+        run: RUST_POLICY_ENABLED=false pytest tests/test_rust_policy_adapter.py tests/test_classification.py tests/test_deduplication.py tests/test_pipeline.py -v
+
+      - name: Run compiled Rust vs Python benchmarks
+        run: python scripts/benchmark_rust_policy.py --iterations 40 --warmup 5 --skip-decider
 
   frontend-tests:
     runs-on: ubuntu-latest

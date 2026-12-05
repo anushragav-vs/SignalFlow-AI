@@ -64,7 +64,7 @@ pipeline = SignalFlowPipeline(
     impact_predictor=impact_predictor,
     alert_engine=alert_engine,
 )
-rss_service = RSSIngestionService()
+rss_service = RSSIngestionService(db=db)
 review_service = ReviewService(db=db)
 market_service = MarketTickerService()
 prediction_service = ForexPredictionService(database=db)
@@ -80,9 +80,9 @@ class FetchFeedRequest(BaseModel):
 
 
 class EvaluateHeadlineRequest(BaseModel):
-    headline: str = Field(..., min_length=5)
-    publisher: str = Field(default="Manual Input")
-    url: Optional[str] = None
+    headline: str = Field(..., min_length=5, max_length=32768)
+    publisher: str = Field(default="Manual Input", max_length=256)
+    url: Optional[str] = Field(default=None, max_length=2048)
 
 
 class ReclassifyRequest(BaseModel):
@@ -236,6 +236,7 @@ def get_health() -> Dict[str, Any]:
             "path": config.sqlite_db_path,
             "status": "connected",
         },
+        "policy_engine": classifier.policy_adapter.active_backend_info(),
         "disclaimer": FINANCIAL_DISCLAIMER,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
@@ -464,6 +465,7 @@ def get_config() -> Dict[str, Any]:
         "decider_server_url": config.decider_server_url,
         "sqlite_db_path": config.sqlite_db_path,
         "masked_api_key": config.get_masked_api_key(),
+        "policy_engine": classifier.policy_adapter.active_backend_info(),
         "disclaimer": FINANCIAL_DISCLAIMER,
         "tags": config.project_tags,
     }

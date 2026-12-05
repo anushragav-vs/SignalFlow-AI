@@ -5,8 +5,9 @@ Preserves both original Strands Decider model classifications and human review a
 
 import sqlite3
 import json
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Iterator
 
 from config import config
 from src.deduplication import (
@@ -29,15 +30,30 @@ class SignalFlowDatabase:
         self._mem_conn = None
         self.init_db()
 
-    def _get_connection(self) -> sqlite3.Connection:
+    @contextmanager
+    def _get_connection(self) -> Iterator[sqlite3.Connection]:
         if self.db_path == ":memory:":
             if self._mem_conn is None:
                 self._mem_conn = sqlite3.connect(":memory:")
                 self._mem_conn.row_factory = sqlite3.Row
-            return self._mem_conn
+            try:
+                yield self._mem_conn
+                self._mem_conn.commit()
+            except Exception:
+                self._mem_conn.rollback()
+                raise
+            return
+
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def init_db(self):
         with self._get_connection() as conn:
