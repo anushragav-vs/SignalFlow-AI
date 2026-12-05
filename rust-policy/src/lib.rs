@@ -370,7 +370,7 @@ mod py_bindings {
         };
 
         let summary = py
-            .allow_threads(|| evaluate_batch_inputs(&rust_items, &cfg))
+            .detach(|| evaluate_batch_inputs(&rust_items, &cfg))
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         summary_to_pydict(py, &summary)
     }
@@ -401,7 +401,7 @@ mod py_bindings {
             max_concurrency,
         };
         let summary = py
-            .allow_threads(|| evaluate_batch_from_json(payload_json, &cfg))
+            .detach(|| evaluate_batch_from_json(payload_json, &cfg))
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         serde_json::to_string(&summary).map_err(|e| PyValueError::new_err(e.to_string()))
     }
