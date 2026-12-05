@@ -28,6 +28,13 @@ DEFAULT_RSS_FEEDS = {
 }
 
 
+def _parse_bool_env(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
 @dataclass
 class AppConfig:
     # Local System One Decision Engine
@@ -41,9 +48,19 @@ class AppConfig:
     )
     decider_device: str = os.environ.get("STRANDS_DEVICE", "cpu")
 
-    # Policy Routing Thresholds
+    # Policy Routing Thresholds & Rust Gatekeeper Feature Flags
     min_confidence_threshold: float = float(
         os.environ.get("MIN_CONFIDENCE_THRESHOLD", "0.80")
+    )
+    rust_policy_enabled: bool = _parse_bool_env("RUST_POLICY_ENABLED", False)
+    rust_policy_fallback_to_python: bool = _parse_bool_env(
+        "RUST_POLICY_FALLBACK_TO_PYTHON", True
+    )
+    rust_policy_max_batch_size: int = int(
+        os.environ.get("RUST_POLICY_MAX_BATCH_SIZE", "500")
+    )
+    rust_policy_max_concurrency: int = int(
+        os.environ.get("RUST_POLICY_MAX_CONCURRENCY", "4")
     )
 
     # System Two Google AI Studio Cloud Analysis

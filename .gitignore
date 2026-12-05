@@ -21,8 +21,12 @@ __pycache__/
 .env
 .env.local
 .env.*
+!.env.example
 *.pem
 *.key
+
+# Rust build artifacts
+rust-policy/target/
 
 # Local Databases & Runtime Storage
 *.db

@@ -9,6 +9,7 @@ import json
 import logging
 import sys
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 # Ensure project root is available on sys.path
 root_dir = Path(__file__).resolve().parent.parent

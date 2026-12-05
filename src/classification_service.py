@@ -8,6 +8,7 @@ from typing import Dict, Any, Optional
 from dataclasses import dataclass, asdict
 
 from src.decider_client import DeciderClient, DeciderResult
+from src.rust_policy_adapter import RustPolicyAdapter, get_rust_policy_adapter
 from config import config
 
 
@@ -32,6 +33,8 @@ class ClassificationOutput:
     requires_review: bool
     status: str = "success"
     error_message: Optional[str] = None
+    policy_backend: str = "python"
+    content_hash: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
@@ -42,119 +45,55 @@ class ClassificationOutput:
 class ClassificationService:
     """
     Applies System One Strands Decider classification and enforces policy routing.
+    Delegates deterministic policy routing to RustPolicyAdapter when configured.
     """
 
     def __init__(
         self,
         decider_client: Optional[DeciderClient] = None,
         min_confidence: Optional[float] = None,
+        policy_adapter: Optional[RustPolicyAdapter] = None,
     ):
         self.client = decider_client or DeciderClient()
-        self.min_confidence = min_confidence or config.min_confidence_threshold
+        self.min_confidence = (
+            config.min_confidence_threshold if min_confidence is None else min_confidence
+        )
+        self.policy_adapter = policy_adapter or get_rust_policy_adapter()
 
     def classify_headline(self, headline: str) -> ClassificationOutput:
         """
         Classifies headline and determines policy routing action based on calibrated confidence.
         """
         decider_res = self.client.ask(headline)
+        evaluated = self.policy_adapter.evaluate_policy(
+            headline=headline,
+            raw_decision=decider_res.selected_option,
+            confidence=decider_res.confidence,
+            status=decider_res.status,
+            error_message=decider_res.error_message,
+            min_confidence=self.min_confidence,
+        )
 
-        if decider_res.status != "success":
-            return ClassificationOutput(
-                headline=headline,
-                decision="Error",
-                confidence=0.0,
-                probabilities={},
-                policy_action=PolicyAction.REVIEW_QUEUE,
-                policy_reason=f"Decider service failure: {decider_res.error_message}. Routed to review queue.",
-                decider_latency_ms=decider_res.latency_ms,
-                model_id=decider_res.model_id,
-                requires_review=True,
-                status=decider_res.status,
-                error_message=decider_res.error_message,
-            )
+        raw_action = evaluated.get("policy_action", PolicyAction.REVIEW_QUEUE.value)
+        try:
+            action = PolicyAction(raw_action)
+        except ValueError:
+            action = PolicyAction.REVIEW_QUEUE
 
-        decision = decider_res.selected_option.strip().capitalize()
-        conf = decider_res.confidence
+        probs = {} if decider_res.status != "success" else decider_res.probabilities
 
-        # Case 1: Noise (Drop and record, 0 ms cloud latency)
-        if decision == "Noise":
-            return ClassificationOutput(
-                headline=headline,
-                decision=decision,
-                confidence=conf,
-                probabilities=decider_res.probabilities,
-                policy_action=PolicyAction.BLOCK_NOISE,
-                policy_reason="Policy: Dropped locally as non-market noise (0 ms cloud latency, $0.00 cost).",
-                decider_latency_ms=decider_res.latency_ms,
-                model_id=decider_res.model_id,
-                requires_review=False,
-            )
-
-        # Case 2: Neutral (Consensus/in-line, store & skip deep analysis)
-        if decision == "Neutral":
-            return ClassificationOutput(
-                headline=headline,
-                decision=decision,
-                confidence=conf,
-                probabilities=decider_res.probabilities,
-                policy_action=PolicyAction.BLOCK_NEUTRAL,
-                policy_reason="Policy: Stored locally as consensus neutral news (cloud analysis skipped).",
-                decider_latency_ms=decider_res.latency_ms,
-                model_id=decider_res.model_id,
-                requires_review=False,
-            )
-
-        # Case 3: Invalid or negative confidence -> Fail safely to review queue
-        if conf is None or conf <= 0.0 or conf > 1.0:
-            return ClassificationOutput(
-                headline=headline,
-                decision=decision,
-                confidence=0.0,
-                probabilities=decider_res.probabilities,
-                policy_action=PolicyAction.REVIEW_QUEUE,
-                policy_reason="Policy: Invalid or unavailable confidence score. Routed to review queue for verification.",
-                decider_latency_ms=decider_res.latency_ms,
-                model_id=decider_res.model_id,
-                requires_review=True,
-            )
-
-        # Case 4: Low-confidence Bullish/Bearish below threshold -> Review Queue
-        if conf < self.min_confidence:
-            return ClassificationOutput(
-                headline=headline,
-                decision=decision,
-                confidence=conf,
-                probabilities=decider_res.probabilities,
-                policy_action=PolicyAction.REVIEW_QUEUE,
-                policy_reason=f"Policy: Low-confidence signal ({conf:.3f} < threshold {self.min_confidence:.2f}). Held in review queue.",
-                decider_latency_ms=decider_res.latency_ms,
-                model_id=decider_res.model_id,
-                requires_review=True,
-            )
-
-        # Case 5: High-conviction Bullish or Bearish -> Approved for Gemini
-        if decision in ("Bullish", "Bearish"):
-            return ClassificationOutput(
-                headline=headline,
-                decision=decision,
-                confidence=conf,
-                probabilities=decider_res.probabilities,
-                policy_action=PolicyAction.APPROVE,
-                policy_reason=f"Policy: High-conviction {decision} signal ({conf:.3f} >= {self.min_confidence:.2f}). Approved for cloud research.",
-                decider_latency_ms=decider_res.latency_ms,
-                model_id=decider_res.model_id,
-                requires_review=False,
-            )
-
-        # Unknown decision fallback
         return ClassificationOutput(
             headline=headline,
-            decision=decision,
-            confidence=conf,
-            probabilities=decider_res.probabilities,
-            policy_action=PolicyAction.REVIEW_QUEUE,
-            policy_reason=f"Policy: Unknown classification '{decision}'. Held in review queue.",
+            decision=evaluated["decision"],
+            confidence=float(evaluated["confidence"]),
+            probabilities=probs,
+            policy_action=action,
+            policy_reason=evaluated["policy_reason"],
             decider_latency_ms=decider_res.latency_ms,
             model_id=decider_res.model_id,
-            requires_review=True,
+            requires_review=bool(evaluated["requires_review"]),
+            status=evaluated.get("status", decider_res.status),
+            error_message=evaluated.get("error_message", decider_res.error_message),
+            policy_backend=evaluated.get("policy_backend", "python"),
+            content_hash=evaluated.get("content_hash"),
         )

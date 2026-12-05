@@ -25,7 +25,83 @@ jobs:
 
       - name: Run offline Python unit & integration tests
         run: |
-          pytest tests/test_quant_validation.py tests/test_quant_research.py tests/test_quant_performance.py tests/test_quant_api.py tests/test_forex_data.py tests/test_feature_pipeline.py tests/test_prediction_models.py tests/test_metrics.py tests/test_database.py tests/test_deduplication.py tests/test_market_impact.py tests/test_ticker_detection.py tests/test_classification.py tests/test_gemini.py tests/test_intelligence_pipeline.py tests/test_pipeline.py tests/test_rss.py
+          python -m pytest tests/test_quant_validation.py tests/test_quant_research.py tests/test_quant_performance.py tests/test_quant_api.py tests/test_forex_data.py tests/test_feature_pipeline.py tests/test_prediction_models.py tests/test_metrics.py tests/test_database.py tests/test_deduplication.py tests/test_market_impact.py tests/test_ticker_detection.py tests/test_classification.py tests/test_gemini.py tests/test_intelligence_pipeline.py tests/test_pipeline.py tests/test_rss.py tests/test_rust_policy_adapter.py tests/test_rust_policy_parity.py
+
+  rust-policy-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path rust-policy/Cargo.toml --check
+
+      - name: Run cargo check
+        run: cargo check --manifest-path rust-policy/Cargo.toml --all-targets
+
+      - name: Run cargo clippy
+        run: cargo clippy --manifest-path rust-policy/Cargo.toml --all-targets -- -D warnings
+
+      - name: Run Rust crate unit & integration tests
+        run: cargo test --manifest-path rust-policy/Cargo.toml
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies and maturin in virtualenv
+        run: |
+          python -m venv .venv
+          echo "${{ github.workspace }}/.venv/bin" >> "$GITHUB_PATH"
+          echo "VIRTUAL_ENV=${{ github.workspace }}/.venv" >> "$GITHUB_ENV"
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install "maturin>=1.7,<2.0" pytest
+          .venv/bin/pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+
+      - name: Run cargo clippy with PyO3 bindings
+        run: cargo clippy --manifest-path rust-policy/Cargo.toml --lib --features python -- -D warnings
+
+      - name: Build PyO3 extension with maturin develop
+        run: maturin develop --manifest-path rust-policy/Cargo.toml --release
+
+      - name: Run compiled PyO3 parity tests
+        run: |
+          set -o pipefail
+          .venv/bin/python -c "import signalflow_rust_policy as p; print('LOADED:', p.__version__)" || { echo "::error::Failed importing signalflow_rust_policy"; exit 2; }
+          REQUIRE_RUST_EXTENSION=1 .venv/bin/python -m pytest tests/test_rust_policy_parity.py -v 2>&1 | tee /tmp/parity.log || {
+            SUMMARY=$(tail -n 30 /tmp/parity.log | tr '\n' ' ')
+            echo "::error::PyO3 parity pytest failed: $SUMMARY"
+            exit 1
+          }
+
+      - name: Run adapter & API integration tests (Rust extension available)
+        run: |
+          set -o pipefail
+          .venv/bin/python -m pytest tests/test_rust_policy_adapter.py -v 2>&1 | tee /tmp/adapter.log || {
+            SUMMARY=$(tail -n 30 /tmp/adapter.log | tr '\n' ' ')
+            echo "::error::Adapter pytest failed: $SUMMARY"
+            exit 1
+          }
+
+      - name: Verify Python fallback remains functional
+        run: |
+          set -o pipefail
+          RUST_POLICY_ENABLED=false .venv/bin/python -m pytest tests/test_rust_policy_adapter.py tests/test_classification.py tests/test_deduplication.py tests/test_pipeline.py -v 2>&1 | tee /tmp/fallback.log || {
+            SUMMARY=$(tail -n 30 /tmp/fallback.log | tr '\n' ' ')
+            echo "::error::Fallback pytest failed: $SUMMARY"
+            exit 1
+          }
+
+      - name: Run compiled Rust vs Python benchmarks
+        run: |
+          .venv/bin/python scripts/benchmark_rust_policy.py --iterations 40 --warmup 5 --skip-decider --output-json /tmp/bench_ci.json
+          .venv/bin/python -c "import json; d=json.load(open('/tmp/bench_ci.json')); print('::notice::BENCH_MICRO=' + json.dumps({'py':d['micro_python'],'rs':d['micro_rust']}, separators=(',',':'))); print('::notice::BENCH_BATCH_1=' + json.dumps({k:d['batch_workloads'][k] for k in ['single_headline','small_batch_10','medium_batch_100']}, separators=(',',':'))); print('::notice::BENCH_BATCH_2=' + json.dumps({k:d['batch_workloads'][k] for k in ['large_batch_500','repeated_duplicates_200','unicode_heavy_200']}, separators=(',',':')))"
 
   frontend-tests:
     runs-on: ubuntu-latest
