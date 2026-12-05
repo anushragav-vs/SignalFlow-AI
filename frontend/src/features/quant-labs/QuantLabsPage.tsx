@@ -1,0 +1,291 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  FlaskConical,
+  Gauge,
+  ShieldCheck,
+  RefreshCw,
+  AlertCircle,
+} from 'lucide-react';
+import { api } from '../../lib/api-client';
+import type {
+  PredictionTimeframe,
+  QuantAblationResponse,
+  QuantComparisonsResponse,
+  QuantExperimentRecord,
+  QuantPerformanceSummaryResponse,
+  QuantValidationSummaryResponse,
+} from '../../types';
+import { ResearchLabView } from './ResearchLabView';
+import { PerformanceLabView } from './PerformanceLabView';
+import { ValidationLabView } from './ValidationLabView';
+
+export type QuantLabTab = 'research' | 'performance' | 'validation';
+
+const QUANT_SYMBOLS = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CAD', 'USD/CHF', 'NZD/USD', 'XAU/USD'];
+const QUANT_TIMEFRAMES: PredictionTimeframe[] = ['15m', '1h', '4h', '1D', '1W'];
+
+export const QuantLabsPage: React.FC = () => {
+  const [activeLab, setActiveLab] = useState<QuantLabTab>('research');
+  const [symbol, setSymbol] = useState<string>('EUR/USD');
+  const [timeframe, setTimeframe] = useState<PredictionTimeframe>('15m');
+
+  const [comparisons, setComparisons] = useState<QuantComparisonsResponse | null>(null);
+  const [ablation, setAblation] = useState<QuantAblationResponse | null>(null);
+  const [experimentsHistory, setExperimentsHistory] = useState<QuantExperimentRecord[]>([]);
+  const [mlflowAvailable, setMlflowAvailable] = useState<boolean>(false);
+
+  const [perfSummary, setPerfSummary] = useState<QuantPerformanceSummaryResponse | null>(null);
+  const [validationSummary, setValidationSummary] = useState<QuantValidationSummaryResponse | null>(null);
+  const [costResultOverride, setCostResultOverride] = useState<QuantValidationSummaryResponse['backtest_and_costs'] | null>(null);
+
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isRunningResearch, setIsRunningResearch] = useState<boolean>(false);
+  const [isRunningPerf, setIsRunningPerf] = useState<boolean>(false);
+  const [isSimulatingCost, setIsSimulatingCost] = useState<boolean>(false);
+
+  const [error, setError] = useState<string | null>(null);
+  const [researchNotice, setResearchNotice] = useState<string | null>(null);
+  const [perfNotice, setPerfNotice] = useState<string | null>(null);
+
+  const loadLabData = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    setCostResultOverride(null);
+    try {
+      const [cmpRes, ablRes, expRes, perfRes, valRes] = await Promise.all([
+        api.getQuantResearchComparisons(symbol, timeframe),
+        api.getQuantResearchAblation(symbol, timeframe),
+        api.getQuantResearchExperiments(symbol, timeframe),
+        api.getQuantPerformanceSummary(),
+        api.getQuantValidationSummary(symbol, timeframe),
+      ]);
+      setComparisons(cmpRes);
+      setAblation(ablRes);
+      setExperimentsHistory(expRes.experiments || []);
+      setMlflowAvailable(Boolean(expRes.mlflow_available));
+      setPerfSummary(perfRes);
+      setValidationSummary(valRes);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to load Quant Labs data from backend.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [symbol, timeframe]);
+
+  useEffect(() => {
+    loadLabData();
+  }, [loadLabData]);
+
+  const handleRunResearchExperiment = async () => {
+    setIsRunningResearch(true);
+    setResearchNotice(null);
+    try {
+      const res = await api.runQuantResearchExperiment({
+        symbol,
+        timeframe,
+        experiment_mode: 'both',
+        ablation_model: 'lightgbm',
+      });
+      if (res?.status === 'throttled') {
+        setResearchNotice(res.message || 'Experiment cooldown active; displaying recent persisted results.');
+      } else if (res?.status === 'insufficient_data') {
+        setResearchNotice(res.message || 'Insufficient historical candles stored for this pair/timeframe.');
+      } else {
+        if (res.comparison) setComparisons(res.comparison);
+        if (res.ablation) setAblation(res.ablation);
+        const expRes = await api.getQuantResearchExperiments(symbol, timeframe);
+        setExperimentsHistory(expRes.experiments || []);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Failed to run controlled experiment.');
+    } finally {
+      setIsRunningResearch(false);
+    }
+  };
+
+  const handleRunPerfBenchmark = async () => {
+    setIsRunningPerf(true);
+    setPerfNotice(null);
+    try {
+      const res = await api.runQuantPerformanceBenchmark(120, 50);
+      if (res?.status === 'throttled') {
+        setPerfNotice(res.message || 'Benchmark cooldown active; showing latest recorded suite.');
+      } else {
+        const updated = await api.getQuantPerformanceSummary();
+        setPerfSummary(updated);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Failed to execute performance benchmark.');
+    } finally {
+      setIsRunningPerf(false);
+    }
+  };
+
+  const handleSimulateCosts = async (params: {
+    spread_pips: number;
+    slippage_pips: number;
+    commission_bps: number;
+    swap_daily_bps: number;
+  }) => {
+    setIsSimulatingCost(true);
+    try {
+      const res = await api.getQuantValidationBacktests({
+        symbol,
+        timeframe,
+        ...params,
+      });
+      setCostResultOverride(res);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to simulate transaction costs.');
+    } finally {
+      setIsSimulatingCost(false);
+    }
+  };
+
+  const labs: Array<{ id: QuantLabTab; label: string; icon: React.ComponentType<any>; badge: string }> = [
+    { id: 'research', label: 'Research Lab', icon: FlaskConical, badge: 'Models & Ablation' },
+    { id: 'performance', label: 'Performance Lab', icon: Gauge, badge: 'Latency & Profiling' },
+    { id: 'validation', label: 'Validation Lab', icon: ShieldCheck, badge: validationSummary?.overall_status || 'Audit' },
+  ];
+
+  return (
+    <div className="space-y-6 pb-10 animate-fade-in">
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+        <div>
+          <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase tracking-wider bg-cyan-950/70 text-cyan-300 border border-cyan-800/50">
+            Quant Labs Suite • Reproducible Research & Integrity Verification
+          </span>
+          <h1 className="text-2xl font-bold text-white mt-1.5 flex items-center gap-2.5">
+            <FlaskConical className="w-6 h-6 text-cyan-400" />
+            <span>Quantitative Research, Performance & Validation Suite</span>
+          </h1>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Controlled experiment comparison, monotonic hardware telemetry, and non-destructive validation audits.
+          </p>
+        </div>
+
+        {/* Instrument / Timeframe Selectors */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            aria-label="Quant Labs Instrument"
+            value={symbol}
+            onChange={(e) => setSymbol(e.target.value)}
+            className="px-3 py-1.5 rounded-lg bg-[#0d1627] border border-[#16233b] hover:border-slate-600 text-xs font-mono text-white focus:outline-none focus:border-cyan-500 cursor-pointer transition-colors duration-150"
+          >
+            {QUANT_SYMBOLS.map((sym) => (
+              <option key={sym} value={sym}>{sym}</option>
+            ))}
+          </select>
+
+          <div className="flex items-center gap-1 bg-[#0d1627] border border-[#16233b] rounded-lg p-0.5">
+            {QUANT_TIMEFRAMES.map((tf) => (
+              <button
+                key={tf}
+                onClick={() => setTimeframe(tf)}
+                className={`px-2.5 py-1 rounded text-xs font-mono font-semibold transition-all duration-150 cursor-pointer ${
+                  timeframe === tf
+                    ? 'bg-cyan-600 text-white'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+                }`}
+              >
+                {tf}
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={loadLabData}
+            disabled={isLoading}
+            className="px-3 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/40 text-cyan-300 text-xs font-medium flex items-center gap-1.5 transition-all duration-150 cursor-pointer active:scale-95 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-navigation across the 3 Labs */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {labs.map((lab) => {
+          const Icon = lab.icon;
+          const isActive = activeLab === lab.id;
+          return (
+            <button
+              key={lab.id}
+              onClick={() => setActiveLab(lab.id)}
+              className={`p-3.5 rounded-xl border text-left transition-all duration-150 flex items-center justify-between cursor-pointer focus:outline-none focus:ring-1 focus:ring-cyan-500/40 ${
+                isActive
+                  ? 'bg-cyan-950/35 border-cyan-500/70 shadow-sm'
+                  : 'bg-[#090f1d] border-[#16233b] hover:border-slate-600 hover:bg-[#0d1627]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <Icon className={`w-4 h-4 ${isActive ? 'text-cyan-400' : 'text-slate-400'}`} />
+                <span className={`text-sm font-bold ${isActive ? 'text-white' : 'text-slate-300'}`}>
+                  {lab.label}
+                </span>
+              </div>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
+                {lab.badge}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {error && (
+        <div className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-700/50 text-xs text-rose-300 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button
+            onClick={loadLabData}
+            className="px-2.5 py-1 rounded bg-rose-900/60 hover:bg-rose-900 text-rose-100 font-medium cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* Lab Panels */}
+      {activeLab === 'research' && (
+        <ResearchLabView
+          symbol={symbol}
+          timeframe={timeframe}
+          comparisons={comparisons}
+          ablation={ablation}
+          experimentsHistory={experimentsHistory}
+          mlflowAvailable={mlflowAvailable}
+          isLoading={isLoading}
+          isRunning={isRunningResearch}
+          actionNotice={researchNotice}
+          onRunExperiment={handleRunResearchExperiment}
+        />
+      )}
+
+      {activeLab === 'performance' && (
+        <PerformanceLabView
+          summary={perfSummary}
+          isLoading={isLoading}
+          isRunning={isRunningPerf}
+          actionNotice={perfNotice}
+          onRunBenchmark={handleRunPerfBenchmark}
+        />
+      )}
+
+      {activeLab === 'validation' && (
+        <ValidationLabView
+          summary={validationSummary}
+          isLoading={isLoading}
+          onSimulateCosts={handleSimulateCosts}
+          costResultOverride={costResultOverride}
+          isSimulatingCost={isSimulatingCost}
+        />
+      )}
+    </div>
+  );
+};
+
+export default QuantLabsPage;

@@ -28,6 +28,7 @@ from src.ticker_detection import SmartTickerDetector, instrument_registry
 from src.market_impact import MarketImpactPredictor
 from src.alerts import AlertEngine
 from src.prediction_service import ForexPredictionService
+from src.quant_labs.service import QuantLabsService
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("signalflow-api")
@@ -67,6 +68,7 @@ rss_service = RSSIngestionService()
 review_service = ReviewService(db=db)
 market_service = MarketTickerService()
 prediction_service = ForexPredictionService(database=db)
+quant_labs_service = QuantLabsService()
 
 
 # -----------------------------------------------------------------------------
@@ -1003,6 +1005,154 @@ def get_prediction_performance(
     except Exception as e:
         logger.error(f"Error fetching prediction performance: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# -----------------------------------------------------------------------------
+# Quant Labs Suite Endpoints (Research, Performance, Validation)
+# -----------------------------------------------------------------------------
+class RunExperimentRequest(BaseModel):
+    symbol: str = Field(default="EUR/USD")
+    timeframe: str = Field(default="15m")
+    experiment_mode: str = Field(default="both", pattern="^(comparison|ablation|both)$")
+    ablation_model: str = Field(default="lightgbm")
+
+
+class RunPerfBenchmarkRequest(BaseModel):
+    candle_count: int = Field(default=120, ge=40, le=1000)
+    news_count: int = Field(default=50, ge=0, le=500)
+
+
+@app.get("/api/quant/research/experiments")
+def get_quant_research_experiments(
+    symbol: Optional[str] = Query(None),
+    timeframe: Optional[str] = Query(None),
+    experiment_type: Optional[str] = Query(None),
+    limit: int = Query(40, ge=1, le=200),
+) -> Dict[str, Any]:
+    return quant_labs_service.list_experiments(
+        symbol=symbol,
+        timeframe=timeframe,
+        experiment_type=experiment_type,
+        limit=limit,
+    )
+
+
+@app.post("/api/quant/research/experiments")
+def post_quant_research_experiment(req: RunExperimentRequest) -> Dict[str, Any]:
+    return quant_labs_service.run_research_experiment(
+        symbol=req.symbol,
+        timeframe=req.timeframe,
+        experiment_mode=req.experiment_mode,
+        ablation_model=req.ablation_model,
+    )
+
+
+@app.get("/api/quant/research/models")
+def get_quant_research_models() -> Dict[str, Any]:
+    return quant_labs_service.get_research_models_catalog()
+
+
+@app.get("/api/quant/research/comparisons")
+def get_quant_research_comparisons(
+    symbol: str = Query("EUR/USD"),
+    timeframe: str = Query("15m"),
+) -> Dict[str, Any]:
+    return quant_labs_service.get_model_comparisons(symbol=symbol, timeframe=timeframe)
+
+
+@app.get("/api/quant/research/ablation")
+def get_quant_research_ablation(
+    symbol: str = Query("EUR/USD"),
+    timeframe: str = Query("15m"),
+) -> Dict[str, Any]:
+    return quant_labs_service.get_ablation_results(symbol=symbol, timeframe=timeframe)
+
+
+@app.get("/api/quant/performance/summary")
+def get_quant_performance_summary() -> Dict[str, Any]:
+    return quant_labs_service.get_performance_summary()
+
+
+@app.get("/api/quant/performance/latency")
+def get_quant_performance_latency() -> Dict[str, Any]:
+    return quant_labs_service.get_latency_metrics()
+
+
+@app.get("/api/quant/performance/throughput")
+def get_quant_performance_throughput() -> Dict[str, Any]:
+    return quant_labs_service.get_throughput_metrics()
+
+
+@app.get("/api/quant/performance/resources")
+def get_quant_performance_resources() -> Dict[str, Any]:
+    return quant_labs_service.get_resource_metrics()
+
+
+@app.post("/api/quant/performance/benchmark")
+def post_quant_performance_benchmark(req: RunPerfBenchmarkRequest = RunPerfBenchmarkRequest()) -> Dict[str, Any]:
+    return quant_labs_service.run_performance_benchmark(
+        candle_count=req.candle_count,
+        news_count=req.news_count,
+    )
+
+
+@app.get("/api/quant/validation/summary")
+def get_quant_validation_summary(
+    symbol: str = Query("EUR/USD"),
+    timeframe: str = Query("15m"),
+) -> Dict[str, Any]:
+    return quant_labs_service.get_validation_summary(symbol=symbol, timeframe=timeframe)
+
+
+@app.get("/api/quant/validation/data-quality")
+def get_quant_validation_data_quality(
+    symbol: str = Query("EUR/USD"),
+    timeframe: str = Query("15m"),
+) -> Dict[str, Any]:
+    return quant_labs_service.get_data_quality(symbol=symbol, timeframe=timeframe)
+
+
+@app.get("/api/quant/validation/leakage")
+def get_quant_validation_leakage(
+    symbol: str = Query("EUR/USD"),
+    timeframe: str = Query("15m"),
+) -> Dict[str, Any]:
+    return quant_labs_service.get_leakage_audit(symbol=symbol, timeframe=timeframe)
+
+
+@app.get("/api/quant/validation/backtests")
+def get_quant_validation_backtests(
+    symbol: str = Query("EUR/USD"),
+    timeframe: str = Query("15m"),
+    spread_pips: Optional[float] = Query(None, ge=0.0),
+    slippage_pips: Optional[float] = Query(None, ge=0.0),
+    commission_bps: Optional[float] = Query(None, ge=0.0),
+    swap_daily_bps: Optional[float] = Query(None, ge=0.0),
+) -> Dict[str, Any]:
+    return quant_labs_service.get_validation_backtest_with_costs(
+        symbol=symbol,
+        timeframe=timeframe,
+        spread_pips=spread_pips,
+        slippage_pips=slippage_pips,
+        commission_bps=commission_bps,
+        swap_daily_bps=swap_daily_bps,
+    )
+
+
+@app.get("/api/quant/validation/drift")
+def get_quant_validation_drift(
+    symbol: str = Query("EUR/USD"),
+    timeframe: str = Query("15m"),
+) -> Dict[str, Any]:
+    return quant_labs_service.get_drift_status(symbol=symbol, timeframe=timeframe)
+
+
+@app.get("/api/quant/validation/prediction-audit")
+def get_quant_validation_prediction_audit(
+    symbol: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+) -> Dict[str, Any]:
+    return quant_labs_service.get_prediction_audit(symbol=symbol, limit=limit)
 
 
 if __name__ == "__main__":

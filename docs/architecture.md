@@ -114,3 +114,17 @@ SignalFlow AI enforces a strict audit rule: **User corrections must never overwr
 | `cloud_latency_ms` | Actual measured round-trip API time |
 | `input_tokens` / `output_tokens` | Real token counts from `response.usage_metadata` |
 | `estimated_cost_usd` | Exact dollar cost computed from official token rates |
+
+---
+
+## 5. Quantitative Forex Prediction & Quant Labs Architecture
+
+SignalFlow AI extends the core news intelligence pipeline into a provider-independent forex forecasting engine (`src/forex_data/`, `src/features/`, `src/models/`, `src/evaluation/`, `src/prediction_service.py`) paired with three isolated quantitative governance modules (`src/quant_labs/`):
+
+1. **Market Data & Caching (`src/forex_data/`)**: Twelve Data primary provider (sliding 8 req/min rate limiter) with Yahoo Finance fallback and SQLite `forex_candles` OHLC persistence.
+2. **Feature Engineering (`src/features/`)**: 40 quantitative features spanning technical indicators (`EMA`, `RSI`, `MACD`, `ATR`, `Bollinger Bands`, realized volatility), interbank session clocks, and strict zero-lookahead incremental $O(N + M)$ decayed news sentiment (`news_features.py`).
+3. **Forecasting Ensemble & Accountability (`src/models/`, `src/evaluation/`)**: Multi-class directional classification (`Bullish`, `Bearish`, `Sideways`), point return regression, monotonic quantile bounds ($q_{10} \le q_{50} \le q_{90}$), and idempotent SQLite ledger reconciliation (`forex_prediction_ledger`).
+4. **Quant Labs Suite (`src/quant_labs/`)**:
+   - **Research Lab** ([research_methodology.md](research_methodology.md), [backtesting.md](backtesting.md)): Reproducible comparison (`NaiveBaseline`, `LightGBM`, `XGBoost`, `RandomForest`, conditional `LSTM`), feature ablation Groups A–E, chronological walk-forward validation with purge/embargo and untouched holdout, and explainability.
+   - **Performance Lab** ([performance.md](performance.md)): High-resolution `time.perf_counter()` latencies (`p50`, `p95`, `p99`, `mean`, `max`), multi-workload throughput, `psutil`/`tracemalloc`/`cProfile` telemetry, and reproducible before/after optimization verification.
+   - **Validation Lab** ([validation.md](validation.md)): OHLC & provenance checks, causal look-ahead perturbation detector, research-only transaction cost simulator, non-destructive prediction audit, and PSI/KS drift monitoring.

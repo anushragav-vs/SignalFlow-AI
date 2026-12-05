@@ -436,3 +436,312 @@ export interface PredictionPerformanceOverview {
   };
   recent_predictions: PredictionLedgerRecord[];
 }
+
+// -----------------------------------------------------------------------------
+// Quant Labs Suite Types (Research, Performance, Validation)
+// -----------------------------------------------------------------------------
+export interface QuantForecastMetrics {
+  mae: number;
+  rmse: number;
+  correlation: number;
+  directional_accuracy: number;
+  precision_macro: number;
+  recall_macro: number;
+  f1_macro: number;
+  brier_score: number;
+  ece?: number;
+  picp: number;
+  mpiw: number;
+}
+
+export interface QuantStrategyMetricsGross {
+  trades_count: number;
+  cumulative_return_pct: number;
+  sharpe_ratio: number;
+  max_drawdown_pct: number;
+  strategy_win_rate_pct: number;
+}
+
+export interface QuantExplainability {
+  supported: boolean;
+  reason?: string;
+  method?: string;
+  top_features?: Array<{ feature: string; domain: string; importance: number }>;
+  domain_breakdown?: Array<{ domain: string; importance: number }>;
+  disclaimer?: string;
+}
+
+export interface QuantWalkForwardWindow {
+  window_id: number;
+  window_mode: string;
+  train_period: string;
+  eval_period: string;
+  n_train: number;
+  n_eval: number;
+  train_tau: number;
+  mae: number;
+  directional_accuracy: number;
+}
+
+export interface QuantExperimentRecord {
+  experiment_id?: string | null;
+  experiment_type?: string;
+  model_key?: string;
+  model_name: string;
+  model_version: string;
+  status: string;
+  reason?: string;
+  dataset_version: string;
+  feature_config: string;
+  git_commit?: string | null;
+  train_period?: string;
+  val_period?: string;
+  test_period?: string;
+  hyperparameters?: Record<string, any>;
+  metrics?: {
+    forecast_metrics: QuantForecastMetrics;
+    strategy_metrics_gross: QuantStrategyMetricsGross;
+    cv?: any;
+    holdout?: any;
+    delta_vs_tech_only?: {
+      mae_reduction_pct: number;
+      directional_accuracy_delta_pct: number;
+      improves_over_group_a: boolean;
+    };
+  };
+  explainability?: QuantExplainability;
+  windows?: QuantWalkForwardWindow[];
+  created_at?: string;
+  group_key?: string;
+  label?: string;
+  feature_count?: number;
+  cross_currency_available?: boolean | null;
+}
+
+export interface QuantComparisonsResponse {
+  status: string;
+  source?: string;
+  symbol: string;
+  timeframe: string;
+  dataset_version?: string;
+  samples_total?: number;
+  comparisons: QuantExperimentRecord[];
+}
+
+export interface QuantAblationResponse {
+  status: string;
+  source?: string;
+  symbol: string;
+  timeframe: string;
+  model_key?: string;
+  dataset_version?: string;
+  cross_currency_peers?: string[];
+  experiments: QuantExperimentRecord[];
+}
+
+export interface QuantLatencyStageStats {
+  count: number;
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+  mean_ms: number;
+  max_ms: number;
+}
+
+export interface QuantThroughputWorkload {
+  workload_candles: number;
+  workload_news: number;
+  candles_per_sec: number;
+  feature_rows_per_sec: number;
+  features_per_sec: number;
+  news_records_per_sec: number;
+  predictions_per_sec: number;
+  stage_durations_ms: Record<string, number>;
+}
+
+export interface QuantBenchmarkRecord {
+  benchmark_id: string;
+  benchmark_name: string;
+  category: string;
+  workload_size: number;
+  environment: {
+    os: string;
+    python_version: string;
+    cpu_processor: string;
+    cpu_cores_physical: number;
+    cpu_cores_logical: number;
+    ram_total_gb: number;
+    ram_available_gb: number;
+    git_commit?: string | null;
+    libraries: Record<string, string>;
+    profiling_tools: Record<string, boolean>;
+  };
+  latency: {
+    workload: Record<string, number>;
+    external_api_separated: boolean;
+    stages: Record<string, QuantLatencyStageStats>;
+  };
+  throughput: {
+    workloads: QuantThroughputWorkload[];
+  };
+  resources: {
+    cpu_percent: number;
+    system_cpu_percent: number;
+    rss_before_mb: number;
+    rss_after_mb: number;
+    memory_growth_mb: number;
+    tracemalloc_current_mb: number;
+    tracemalloc_peak_mb: number;
+    model_load_time_ms: number;
+    cached_model_present: boolean;
+    inference_time_ms: number;
+    top_hotspots: Array<{
+      function: string;
+      calls: number;
+      total_time_ms: number;
+      cum_time_ms: number;
+    }>;
+  };
+  before_after?: {
+    optimization_name: string;
+    identified_bottleneck: string;
+    optimization_applied: string;
+    workload: Record<string, number>;
+    original_benchmark: QuantLatencyStageStats & { peak_memory_kb: number };
+    optimized_benchmark: QuantLatencyStageStats & { peak_memory_kb: number };
+    improvement_pct: number;
+    speedup_factor: number;
+    memory_delta_kb: number;
+    correctness_verified: boolean;
+    max_abs_diff: number;
+  } | null;
+  git_commit?: string | null;
+  created_at: string;
+}
+
+export interface QuantPerformanceSummaryResponse {
+  status: string;
+  environment: QuantBenchmarkRecord['environment'];
+  latest_benchmark: QuantBenchmarkRecord;
+  benchmark_history: QuantBenchmarkRecord[];
+}
+
+export interface QuantValidationSummaryResponse {
+  symbol: string;
+  timeframe: string;
+  overall_status: 'PASS' | 'WARNING' | 'FAIL' | string;
+  data_quality: {
+    symbol: string;
+    timeframe: string;
+    status: string;
+    candle_count: number;
+    providers?: string[];
+    checks: Record<string, boolean>;
+    metrics: Record<string, number | null>;
+    errors: Array<{ code: string; message: string }>;
+    warnings: Array<{ code: string; message: string }>;
+  };
+  leakage: {
+    symbol: string;
+    timeframe: string;
+    status: string;
+    checks_passed: number;
+    total_checks: number;
+    checks: Array<{
+      check_name: string;
+      passed: boolean;
+      details: string;
+      max_abs_diff?: number | null;
+    }>;
+  };
+  drift: {
+    snapshot_id?: string;
+    symbol: string;
+    timeframe: string;
+    model_version: string;
+    drift_status: string;
+    auto_retrain_triggered: boolean;
+    psi_max: number;
+    ks_pvalue_min: number;
+    rolling_error_delta: number;
+    volatility_regime: { status: string; ratio: number; ref_vol?: number; rec_vol?: number };
+    ledger_drift?: Record<string, any>;
+    feature_drifts: Array<{
+      feature: string;
+      psi: number;
+      ks_statistic: number;
+      ks_pvalue: number;
+      ref_mean: number;
+      rec_mean: number;
+      status: string;
+    }>;
+    warnings: string[];
+  };
+  prediction_audit: {
+    symbol: string;
+    audit_status: string;
+    total_audited: number;
+    valid_records: number;
+    flagged_records: number;
+    records: Array<{
+      id: number;
+      symbol: string;
+      timeframe: string;
+      prediction_timestamp: string;
+      horizon_timestamp: string;
+      current_price: number;
+      predicted_target_price: number;
+      predicted_direction: string;
+      realized_price: number | null;
+      realized_return: number | null;
+      is_direction_correct: boolean | null;
+      is_within_interval: boolean | null;
+      is_settled: boolean;
+      model_version: string;
+      audit_status: string;
+      flags: string[];
+    }>;
+  };
+  backtest_and_costs: {
+    status: string;
+    walk_forward?: {
+      window_mode: string;
+      purge_bars: number;
+      embargo_bars: number;
+      train_period: string;
+      val_period: string;
+      test_period: string;
+      windows: QuantWalkForwardWindow[];
+      cv_metrics: { forecast_metrics: QuantForecastMetrics; strategy_metrics_gross: QuantStrategyMetricsGross };
+      holdout_metrics?: any;
+    };
+    transaction_cost_simulation?: {
+      status: string;
+      research_only: boolean;
+      live_execution_connected: boolean;
+      bars_simulated?: number;
+      turnover_events?: number;
+      cost_config?: {
+        spread_pips: number;
+        pip_size: number;
+        slippage_pips: number;
+        commission_bps: number;
+        swap_daily_bps: number;
+      };
+      gross?: {
+        cumulative_return_pct: number;
+        sharpe_ratio: number;
+        max_drawdown_pct: number;
+        win_rate_pct: number;
+      };
+      net?: {
+        cumulative_return_pct: number;
+        sharpe_ratio: number;
+        max_drawdown_pct: number;
+        win_rate_pct: number;
+      };
+      cost_drag_pct?: number;
+      cost_breakdown_pct?: Record<string, number>;
+    };
+  };
+}

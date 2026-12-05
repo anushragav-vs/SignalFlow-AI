@@ -341,6 +341,37 @@ npm run build
 | `/api/intelligence/analyze/{article_id}` | `POST` | Re-evaluates an existing article through Ticker Detection & Impact Predictor |
 | `/api/intelligence/statistics` | `GET` | Overall aggregate intelligence metrics: average score, top events, and alert counts |
 
+### Quantitative Price Prediction & Quant Labs Endpoints
+| Endpoint | Method | Description |
+| :--- | :--- | :--- |
+| `/api/prediction/pairs` | `GET` | Supported FX pairs & `XAU/USD` with latest cached quotes and pip sizes |
+| `/api/prediction/forecast/{symbol}` | `GET` | Live timeframe-specific forecast, target price, `[q10, q90]` interval, ablation & freshness |
+| `/api/prediction/candles/{symbol}` | `GET` | Historical OHLCV series for charting |
+| `/api/prediction/ablation/{symbol}` | `GET` | Walk-forward ablation comparison (News-Aware vs Market-Only) |
+| `/api/prediction/performance` | `GET` | Live Prediction Accountability Ledger scorecard and records |
+| `/api/quant/research/experiments` | `GET` / `POST` | List persisted experiments or run cooldown-protected Research Lab suite |
+| `/api/quant/research/models` | `GET` | Catalog of research models (isolated from production weights) |
+| `/api/quant/research/comparisons` | `GET` | Fair model comparisons over identical dataset versions & splits |
+| `/api/quant/research/ablation` | `GET` | Controlled feature-group ablation studies (Groups A–E) |
+| `/api/quant/performance/summary` | `GET` | Latest hardware telemetry, latency percentiles, throughput & optimization speedup |
+| `/api/quant/performance/latency` | `GET` | Monotonic stage latency `p50`/`p95`/`p99`/`mean`/`max` |
+| `/api/quant/performance/throughput` | `GET` | Multi-workload candles/features/news/predictions throughput |
+| `/api/quant/performance/resources` | `GET` | `psutil` CPU/RAM, `tracemalloc` peak memory & `cProfile` hotspots |
+| `/api/quant/performance/benchmark` | `POST` | Execute cooldown-guarded full benchmark suite |
+| `/api/quant/validation/summary` | `GET` | Combined Data Quality, Leakage, Drift, Cost & Prediction Audit summary |
+| `/api/quant/validation/data-quality` | `GET` | OHLC, gap, duplicate, MAD jump & provider provenance report |
+| `/api/quant/validation/leakage` | `GET` | Automated look-ahead bias & causal invariance audit |
+| `/api/quant/validation/backtests` | `GET` | Chronological walk-forward backtest + gross vs. net transaction cost simulator |
+| `/api/quant/validation/drift` | `GET` | Statistical PSI, KS-test, volatility regime & rolling error drift report |
+| `/api/quant/validation/prediction-audit` | `GET` | Non-destructive audit over `forex_prediction_ledger` |
+
+#### Deep-Dive Technical Documentation
+- [docs/architecture.md](docs/architecture.md) — Core Two-Tier & Quant Architecture
+- [docs/research_methodology.md](docs/research_methodology.md) — Model Comparison, Ablation Groups A–E & Explainability
+- [docs/backtesting.md](docs/backtesting.md) — Walk-Forward Methodology, Purge/Embargo & Holdout Isolation
+- [docs/performance.md](docs/performance.md) — Latency/Throughput Benchmarking & $O(N+M)$ Optimization
+- [docs/validation.md](docs/validation.md) — Leakage Prevention, Data Quality, Transaction Costs & Drift Monitoring
+
 ---
 
 ## 10. Reusable Policy Pattern Asset

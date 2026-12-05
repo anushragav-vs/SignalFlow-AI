@@ -17,6 +17,10 @@ import type {
   ForexCandleData,
   AblationAnalytics,
   PredictionPerformanceOverview,
+  QuantComparisonsResponse,
+  QuantAblationResponse,
+  QuantPerformanceSummaryResponse,
+  QuantValidationSummaryResponse,
 } from '../types';
 
 const API_BASE = '/api';
@@ -208,6 +212,69 @@ export const api = {
   getPredictionPerformance: (symbol?: string) => {
     const q = symbol ? `?symbol=${encodeURIComponent(symbol)}` : '';
     return fetchJson<PredictionPerformanceOverview>(`${API_BASE}/prediction/performance${q}`);
+  },
+
+  // Quant Labs Suite Endpoints
+  getQuantResearchExperiments: (symbol?: string, timeframe?: string) => {
+    const qs = new URLSearchParams();
+    if (symbol) qs.set('symbol', symbol);
+    if (timeframe) qs.set('timeframe', timeframe);
+    return fetchJson<{ count: number; mlflow_available: boolean; experiments: any[] }>(
+      `${API_BASE}/quant/research/experiments?${qs.toString()}`
+    );
+  },
+
+  runQuantResearchExperiment: (payload: {
+    symbol: string;
+    timeframe: string;
+    experiment_mode?: 'comparison' | 'ablation' | 'both';
+    ablation_model?: string;
+  }) =>
+    fetchJson<any>(`${API_BASE}/quant/research/experiments`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getQuantResearchComparisons: (symbol: string = 'EUR/USD', timeframe: string = '15m') =>
+    fetchJson<QuantComparisonsResponse>(
+      `${API_BASE}/quant/research/comparisons?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}`
+    ),
+
+  getQuantResearchAblation: (symbol: string = 'EUR/USD', timeframe: string = '15m') =>
+    fetchJson<QuantAblationResponse>(
+      `${API_BASE}/quant/research/ablation?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}`
+    ),
+
+  getQuantPerformanceSummary: () =>
+    fetchJson<QuantPerformanceSummaryResponse>(`${API_BASE}/quant/performance/summary`),
+
+  runQuantPerformanceBenchmark: (candleCount: number = 120, newsCount: number = 50) =>
+    fetchJson<any>(`${API_BASE}/quant/performance/benchmark`, {
+      method: 'POST',
+      body: JSON.stringify({ candle_count: candleCount, news_count: newsCount }),
+    }),
+
+  getQuantValidationSummary: (symbol: string = 'EUR/USD', timeframe: string = '15m') =>
+    fetchJson<QuantValidationSummaryResponse>(
+      `${API_BASE}/quant/validation/summary?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}`
+    ),
+
+  getQuantValidationBacktests: (params: {
+    symbol: string;
+    timeframe: string;
+    spread_pips?: number;
+    slippage_pips?: number;
+    commission_bps?: number;
+    swap_daily_bps?: number;
+  }) => {
+    const qs = new URLSearchParams({ symbol: params.symbol, timeframe: params.timeframe });
+    if (params.spread_pips !== undefined) qs.set('spread_pips', String(params.spread_pips));
+    if (params.slippage_pips !== undefined) qs.set('slippage_pips', String(params.slippage_pips));
+    if (params.commission_bps !== undefined) qs.set('commission_bps', String(params.commission_bps));
+    if (params.swap_daily_bps !== undefined) qs.set('swap_daily_bps', String(params.swap_daily_bps));
+    return fetchJson<QuantValidationSummaryResponse['backtest_and_costs']>(
+      `${API_BASE}/quant/validation/backtests?${qs.toString()}`
+    );
   },
 };
 

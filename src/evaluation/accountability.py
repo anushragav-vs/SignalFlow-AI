@@ -60,6 +60,8 @@ class PredictionAccountabilityLedger:
                     is_within_interval INTEGER,
                     is_settled INTEGER DEFAULT 0,
                     is_news_aware INTEGER DEFAULT 1,
+                    model_version TEXT DEFAULT 'v1-prod',
+                    settlement_timestamp TEXT,
                     created_at TEXT NOT NULL
                 )
             """)
@@ -67,6 +69,13 @@ class PredictionAccountabilityLedger:
                 CREATE INDEX IF NOT EXISTS idx_ledger_sym_settled 
                 ON forex_prediction_ledger (symbol, is_settled)
             """)
+
+            # Non-destructive column migration for existing databases
+            cols = {row["name"] for row in conn.execute("PRAGMA table_info(forex_prediction_ledger)").fetchall()}
+            if "model_version" not in cols:
+                conn.execute("ALTER TABLE forex_prediction_ledger ADD COLUMN model_version TEXT DEFAULT 'v1-prod'")
+            if "settlement_timestamp" not in cols:
+                conn.execute("ALTER TABLE forex_prediction_ledger ADD COLUMN settlement_timestamp TEXT")
 
             # Deduplicate any pre-existing duplicate rows before adding unique constraint
             try:
@@ -87,7 +96,12 @@ class PredictionAccountabilityLedger:
 
             conn.commit()
 
-    def record_prediction(self, pred: PredictionResult, horizon_timestamp: str) -> int:
+    def record_prediction(
+        self,
+        pred: PredictionResult,
+        horizon_timestamp: str,
+        model_version: Optional[str] = None,
+    ) -> int:
         """
         Logs a newly generated prediction.
         Enforces strict idempotency: if a prediction already exists for this symbol,
@@ -95,6 +109,9 @@ class PredictionAccountabilityLedger:
         """
         norm_sym = normalize_forex_symbol(pred.symbol)
         now_iso = datetime.now(timezone.utc).isoformat()
+        resolved_version = model_version or (
+            pred.metadata.get("model_version") if isinstance(pred.metadata, dict) else None
+        ) or "v1-prod"
 
         with self._get_connection() as conn:
             # Check for existing prediction for this candle
@@ -115,9 +132,9 @@ class PredictionAccountabilityLedger:
                     symbol, timeframe, prediction_timestamp, horizon_timestamp,
                     current_price, predicted_direction, predicted_return,
                     predicted_target_price, quantile_10, quantile_90,
-                    is_settled, is_news_aware, created_at
+                    is_settled, is_news_aware, model_version, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
                 """,
                 (
                     norm_sym,
@@ -131,25 +148,44 @@ class PredictionAccountabilityLedger:
                     pred.target_price_lower,
                     pred.target_price_upper,
                     1 if pred.is_news_aware else 0,
+                    resolved_version,
                     now_iso,
                 ),
             )
             conn.commit()
             return cursor.lastrowid
 
+    @staticmethod
+    def _normalize_utc_key(ts: str) -> str:
+        """Normalizes timestamp strings to YYYY-MM-DDTHH:MM:SSZ for reliable settlement matching."""
+        try:
+            clean = ts.strip().replace(" ", "T")
+            if clean.endswith("Z"):
+                dt = datetime.fromisoformat(clean.replace("Z", "+00:00"))
+            elif "+" in clean or "-" in clean[10:]:
+                dt = datetime.fromisoformat(clean)
+            else:
+                dt = datetime.fromisoformat(clean).replace(tzinfo=timezone.utc)
+            return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        except Exception:
+            return ts
+
     def reconcile_predictions(self, candles: List[ForexCandle]) -> int:
         """
         Reconciles pending predictions whose settlement horizons have closed.
-        Uses the exact candle close at or after the horizon timestamp.
+        Uses exact closed candle close at the horizon timestamp.
         """
         if not candles:
             return 0
 
-        # Build candle lookup: (symbol, timestamp) -> ForexCandle
-        candle_map = {
-            (normalize_forex_symbol(c.symbol), c.timestamp): c
-            for c in candles
-        }
+        # Build candle lookup: (symbol, normalized_utc_timestamp) -> ForexCandle
+        candle_map = {}
+        for c in candles:
+            if not getattr(c, "is_complete", True):
+                continue
+            sym_norm = normalize_forex_symbol(c.symbol)
+            candle_map[(sym_norm, c.timestamp)] = c
+            candle_map[(sym_norm, self._normalize_utc_key(c.timestamp))] = c
 
         reconciled_count = 0
         with self._get_connection() as conn:
@@ -161,10 +197,11 @@ class PredictionAccountabilityLedger:
             for row in pending_rows:
                 sym = row["symbol"]
                 hz_ts = row["horizon_timestamp"]
-                key = (sym, hz_ts)
+                settled_candle = candle_map.get((sym, hz_ts)) or candle_map.get(
+                    (sym, self._normalize_utc_key(hz_ts))
+                )
 
-                if key in candle_map:
-                    settled_candle = candle_map[key]
+                if settled_candle is not None:
                     realized_price = float(settled_candle.close)
                     curr_p = float(row["current_price"])
                     realized_ret = (realized_price - curr_p) / (curr_p or 1.0)
@@ -194,7 +231,8 @@ class PredictionAccountabilityLedger:
                             realized_direction = ?,
                             is_direction_correct = ?,
                             is_within_interval = ?,
-                            is_settled = 1
+                            is_settled = 1,
+                            settlement_timestamp = ?
                         WHERE id = ?
                         """,
                         (
@@ -203,6 +241,7 @@ class PredictionAccountabilityLedger:
                             realized_dir,
                             is_correct,
                             within_interval,
+                            settled_candle.timestamp,
                             row["id"],
                         ),
                     )
@@ -310,6 +349,8 @@ class PredictionAccountabilityLedger:
                 "is_within_interval": bool(r["is_within_interval"]) if r["is_within_interval"] is not None else None,
                 "is_settled": bool(r["is_settled"]),
                 "is_news_aware": bool(r["is_news_aware"]),
+                "model_version": r["model_version"] if "model_version" in r.keys() and r["model_version"] else "v1-prod",
+                "settlement_timestamp": r["settlement_timestamp"] if "settlement_timestamp" in r.keys() else None,
             }
             for r in rows
         ]

@@ -9,6 +9,7 @@ import { NewsStreamPage } from './features/news/NewsStreamPage';
 import { OverviewPage } from './features/overview/OverviewPage';
 import { MarketIntelligencePage } from './features/intelligence/MarketIntelligencePage';
 import { PricePredictionPage } from './features/prediction/PricePredictionPage';
+import { QuantLabsPage } from './features/quant-labs/QuantLabsPage';
 import { AnalysisPage } from './features/analysis/AnalysisPage';
 import { ReviewQueuePage } from './features/review-queue/ReviewQueuePage';
 import { PerformancePage } from './features/performance/PerformancePage';
@@ -243,6 +244,11 @@ export const App: React.FC = () => {
               {/* Tab 3: Quantitative Forex Price Prediction */}
               {activeTab === 'prediction' && (
                 <PricePredictionPage />
+              )}
+
+              {/* Tab 4: Quant Labs Suite (Research, Performance, Validation) */}
+              {activeTab === 'quant-labs' && (
+                <QuantLabsPage />
               )}
 
               {/* Tab 2: Overview Dashboard */}
