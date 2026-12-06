@@ -43,6 +43,7 @@ from src.backtesting import (
     ExecutionConfig,
     StrategyParameters,
 )
+from src.portfolio import PortfolioConfigRequest, PortfolioService
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("signalflow-api")
@@ -106,6 +107,11 @@ market_regime_service = MarketRegimeService(
     registry=market_universe_registry,
 )
 backtest_service = BacktestService(
+    candle_store=prediction_service.data_manager.store,
+    registry=market_universe_registry,
+    db_path=config.sqlite_db_path,
+)
+portfolio_service = PortfolioService(
     candle_store=prediction_service.data_manager.store,
     registry=market_universe_registry,
     db_path=config.sqlite_db_path,
@@ -1675,6 +1681,63 @@ def get_backtest_detail(run_id: str = Path(...)) -> Dict[str, Any]:
     if res is None:
         raise HTTPException(status_code=404, detail=f"Backtest run '{run_id}' not found.")
     return res.model_dump()
+
+
+# -----------------------------------------------------------------------------
+# Portfolio Construction & Risk Analytics Endpoints
+# -----------------------------------------------------------------------------
+@app.get("/api/portfolio/configs")
+def get_portfolio_configs(limit: int = Query(default=50, ge=1, le=100)) -> Dict[str, Any]:
+    """Lists persisted portfolio configurations."""
+    limit_val = limit if isinstance(limit, int) else 50
+    configs = portfolio_service.list_configs(limit=limit_val)
+    return {"count": len(configs), "configs": [c.model_dump() for c in configs]}
+
+
+@app.post("/api/portfolio/configs")
+def post_portfolio_config(req: PortfolioConfigRequest) -> Dict[str, Any]:
+    """Validates instruments, weights, and simplex constraints and persists portfolio config."""
+    try:
+        saved = portfolio_service.save_portfolio_config(req)
+        return saved.model_dump()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/portfolio/configs/{portfolio_id}")
+def delete_portfolio_config(portfolio_id: str = Path(...)) -> Dict[str, Any]:
+    """Deletes a saved portfolio configuration by ID."""
+    deleted = portfolio_service.delete_config(portfolio_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"Portfolio config '{portfolio_id}' not found.")
+    return {"deleted": True, "portfolio_id": portfolio_id}
+
+
+@app.get("/api/portfolio/runs")
+def get_portfolio_runs(limit: int = Query(default=30, ge=1, le=100)) -> Dict[str, Any]:
+    """Lists historical portfolio construction & risk evaluation runs."""
+    limit_val = limit if isinstance(limit, int) else 30
+    runs = portfolio_service.list_runs(limit=limit_val)
+    return {"count": len(runs), "runs": [r.model_dump() for r in runs]}
+
+
+@app.get("/api/portfolio/runs/{run_id}")
+def get_portfolio_run_detail(run_id: str = Path(...)) -> Dict[str, Any]:
+    """Retrieves full persisted portfolio analytics, risk decomposition, stress tests, and validation."""
+    report = portfolio_service.get_run(run_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail=f"Portfolio run '{run_id}' not found.")
+    return report.model_dump()
+
+
+@app.post("/api/portfolio/analyze")
+def post_portfolio_analyze(req: PortfolioConfigRequest = PortfolioConfigRequest()) -> Dict[str, Any]:
+    """Executes chronological train/test portfolio optimization, risk analytics, regimes, stress tests, and validation."""
+    try:
+        report = portfolio_service.analyze_portfolio(req)
+        return report.model_dump()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 if __name__ == "__main__":

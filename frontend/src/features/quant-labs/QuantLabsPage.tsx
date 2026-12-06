@@ -8,6 +8,7 @@ import {
   BarChart3,
   RefreshCw,
   AlertCircle,
+  PieChart,
 } from 'lucide-react';
 import { api } from '../../lib/api-client';
 import { FIXED_NON_STOCK_INSTRUMENTS } from '../../lib/universe';
@@ -23,6 +24,9 @@ import type {
   EventWindow,
   MarketRegimeDistributionResponse,
   MarketRegimeTimelineResponse,
+  PortfolioAnalysisReport,
+  PortfolioConfigRequest,
+  PortfolioRunListItem,
   PredictionTimeframe,
   QuantAblationResponse,
   QuantComparisonsResponse,
@@ -30,6 +34,7 @@ import type {
   QuantPerformanceSummaryResponse,
   QuantValidationSummaryResponse,
   RegimeTimeframe,
+  SavedPortfolioConfig,
   UniverseInstrument,
 } from '../../types';
 import { ResearchLabView } from './ResearchLabView';
@@ -38,8 +43,16 @@ import { ValidationLabView } from './ValidationLabView';
 import { EventStudyLabView } from './EventStudyLabView';
 import { MarketRegimeLabView } from './MarketRegimeLabView';
 import { BacktestingLabView } from './BacktestingLabView';
+import { PortfolioLabView } from './PortfolioLabView';
 
-export type QuantLabTab = 'research' | 'performance' | 'validation' | 'event-study' | 'market-regime' | 'backtesting';
+export type QuantLabTab =
+  | 'research'
+  | 'performance'
+  | 'validation'
+  | 'event-study'
+  | 'market-regime'
+  | 'backtesting'
+  | 'portfolio';
 
 const QUANT_TIMEFRAMES: PredictionTimeframe[] = ['15m', '1h', '4h', '1D', '1W'];
 
@@ -106,6 +119,15 @@ export const QuantLabsPage: React.FC = () => {
   const [isLoadingBtRun, setIsLoadingBtRun] = useState<boolean>(false);
   const [isRunningBt, setIsRunningBt] = useState<boolean>(false);
   const [btNotice, setBtNotice] = useState<string | null>(null);
+
+  // Portfolio Construction & Risk Analytics state
+  const [pfConfigs, setPfConfigs] = useState<SavedPortfolioConfig[]>([]);
+  const [pfRunsList, setPfRunsList] = useState<PortfolioRunListItem[]>([]);
+  const [pfSelectedRunId, setPfSelectedRunId] = useState<string | null>(null);
+  const [pfActiveReport, setPfActiveReport] = useState<PortfolioAnalysisReport | null>(null);
+  const [isLoadingPf, setIsLoadingPf] = useState<boolean>(false);
+  const [isRunningPf, setIsRunningPf] = useState<boolean>(false);
+  const [pfNotice, setPfNotice] = useState<string | null>(null);
 
   const loadLabData = useCallback(async () => {
     setIsLoading(true);
@@ -311,6 +333,92 @@ export const QuantLabsPage: React.FC = () => {
     }
   }, [activeLab, loadBacktestingData]);
 
+  const loadPortfolioData = useCallback(async (targetRunId?: string | null) => {
+    setIsLoadingPf(true);
+    try {
+      const [cfgRes, runsRes] = await Promise.all([
+        api.getPortfolioConfigs(50),
+        api.listPortfolioRuns(30),
+      ]);
+      setPfConfigs(cfgRes.configs || []);
+      const runs = runsRes.runs || [];
+      setPfRunsList(runs);
+      const chosenId = targetRunId || pfSelectedRunId || (runs.length > 0 ? runs[0].run_id : null);
+      if (chosenId) {
+        setPfSelectedRunId(chosenId);
+        const detail = await api.getPortfolioRunDetail(chosenId);
+        setPfActiveReport(detail);
+      } else {
+        setPfActiveReport(null);
+      }
+    } catch (err: any) {
+      setPfNotice(err?.message || 'Failed to load Portfolio Analytics data.');
+    } finally {
+      setIsLoadingPf(false);
+    }
+  }, [pfSelectedRunId]);
+
+  useEffect(() => {
+    if (activeLab === 'portfolio') {
+      loadPortfolioData();
+    }
+  }, [activeLab, loadPortfolioData]);
+
+  const handleSelectPortfolioRun = async (runId: string) => {
+    setPfSelectedRunId(runId);
+    setIsLoadingPf(true);
+    try {
+      const detail = await api.getPortfolioRunDetail(runId);
+      setPfActiveReport(detail);
+    } catch (err: any) {
+      setPfNotice(err?.message || `Failed to load portfolio run ${runId}.`);
+    } finally {
+      setIsLoadingPf(false);
+    }
+  };
+
+  const handleAnalyzePortfolio = async (payload: PortfolioConfigRequest) => {
+    setIsRunningPf(true);
+    setPfNotice(null);
+    try {
+      const report = await api.analyzePortfolio(payload);
+      setPfActiveReport(report);
+      setPfSelectedRunId(report.run_id);
+      setPfNotice(`Completed portfolio evaluation ${report.run_id} (${report.status}).`);
+      const [cfgRes, runsRes] = await Promise.all([
+        api.getPortfolioConfigs(50),
+        api.listPortfolioRuns(30),
+      ]);
+      setPfConfigs(cfgRes.configs || []);
+      setPfRunsList(runsRes.runs || []);
+    } catch (err: any) {
+      setPfNotice(err?.message || 'Portfolio evaluation failed.');
+    } finally {
+      setIsRunningPf(false);
+    }
+  };
+
+  const handleSavePortfolioConfig = async (payload: PortfolioConfigRequest) => {
+    try {
+      const saved = await api.savePortfolioConfig(payload);
+      setPfNotice(`Saved portfolio config "${saved.name}".`);
+      const cfgRes = await api.getPortfolioConfigs(50);
+      setPfConfigs(cfgRes.configs || []);
+    } catch (err: any) {
+      setPfNotice(err?.message || 'Failed to save portfolio configuration.');
+    }
+  };
+
+  const handleDeletePortfolioConfig = async (portfolioId: string) => {
+    try {
+      await api.deletePortfolioConfig(portfolioId);
+      setPfConfigs((prev) => prev.filter((c) => c.portfolio_id !== portfolioId));
+      setPfNotice(`Deleted saved portfolio config ${portfolioId}.`);
+    } catch (err: any) {
+      setPfNotice(err?.message || 'Failed to delete portfolio configuration.');
+    }
+  };
+
   const handleSelectBacktestRun = async (runId: string) => {
     setBtSelectedRunId(runId);
     setIsLoadingBtRun(true);
@@ -470,6 +578,7 @@ export const QuantLabsPage: React.FC = () => {
     { id: 'event-study', label: 'Historical Event Study', icon: TrendingUp, badge: esOverview?.has_run ? `${esOverview.overall_summary?.independent_events ?? 0} Events` : 'CAR & Signals' },
     { id: 'market-regime', label: 'Market Regime Analysis', icon: Compass, badge: mrTimeline?.current_regime || 'Regimes' },
     { id: 'backtesting', label: 'Backtesting Lab', icon: BarChart3, badge: btRunsList.length > 0 ? `${btRunsList.length} Runs` : 'Strategies' },
+    { id: 'portfolio', label: 'Portfolio Analytics', icon: PieChart, badge: pfRunsList.length > 0 ? `${pfRunsList.length} Runs` : 'Risk & Opt' },
   ];
 
   return (
@@ -532,7 +641,7 @@ export const QuantLabsPage: React.FC = () => {
       </div>
 
       {/* Sub-navigation across the Labs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
         {labs.map((lab) => {
           const Icon = lab.icon;
           const isActive = activeLab === lab.id;
@@ -682,6 +791,24 @@ export const QuantLabsPage: React.FC = () => {
           onSelectRun={handleSelectBacktestRun}
           onRefresh={() => loadBacktestingData()}
           onRunBacktest={handleRunBacktest}
+        />
+      )}
+
+      {activeLab === 'portfolio' && (
+        <PortfolioLabView
+          universeInstruments={universeInstruments}
+          savedConfigs={pfConfigs}
+          runsList={pfRunsList}
+          activeReport={pfActiveReport}
+          selectedRunId={pfSelectedRunId}
+          isLoading={isLoadingPf}
+          isRunning={isRunningPf}
+          actionNotice={pfNotice}
+          onSelectRun={handleSelectPortfolioRun}
+          onRefresh={() => loadPortfolioData()}
+          onAnalyze={handleAnalyzePortfolio}
+          onSaveConfig={handleSavePortfolioConfig}
+          onDeleteConfig={handleDeletePortfolioConfig}
         />
       )}
     </div>

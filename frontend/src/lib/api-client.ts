@@ -34,6 +34,10 @@ import type {
   BacktestStrategyInfo,
   BacktestListItem,
   BacktestRunDetail,
+  PortfolioAnalysisReport,
+  PortfolioConfigRequest,
+  PortfolioRunListItem,
+  SavedPortfolioConfig,
 } from '../types';
 
 const API_BASE = '/api';
@@ -504,6 +508,38 @@ export const api = {
     async_mode?: boolean;
   }) =>
     fetchJson<BacktestRunDetail>(`${API_BASE}/backtests/run`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // Portfolio Construction & Risk Analytics Endpoints
+  getPortfolioConfigs: (limit?: number) =>
+    fetchJson<{ count: number; configs: SavedPortfolioConfig[] }>(
+      `${API_BASE}/portfolio/configs${limit ? `?limit=${limit}` : ''}`
+    ),
+
+  savePortfolioConfig: (payload: PortfolioConfigRequest) =>
+    fetchJson<SavedPortfolioConfig>(`${API_BASE}/portfolio/configs`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deletePortfolioConfig: (portfolioId: string) =>
+    fetchJson<{ deleted: boolean; portfolio_id: string }>(
+      `${API_BASE}/portfolio/configs/${encodeURIComponent(portfolioId)}`,
+      { method: 'DELETE' }
+    ),
+
+  listPortfolioRuns: (limit?: number) =>
+    fetchJson<{ count: number; runs: PortfolioRunListItem[] }>(
+      `${API_BASE}/portfolio/runs${limit ? `?limit=${limit}` : ''}`
+    ),
+
+  getPortfolioRunDetail: (runId: string) =>
+    fetchJson<PortfolioAnalysisReport>(`${API_BASE}/portfolio/runs/${encodeURIComponent(runId)}`),
+
+  analyzePortfolio: (payload: Partial<PortfolioConfigRequest>) =>
+    fetchJson<PortfolioAnalysisReport>(`${API_BASE}/portfolio/analyze`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
