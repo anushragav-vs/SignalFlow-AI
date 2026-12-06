@@ -1285,3 +1285,238 @@ export interface ConditionalRegimeEventsResponse {
   count: number;
   events: ConditionalEventItem[];
 }
+
+// Regime-Aware Strategy Backtesting Engine Types
+export type BacktestStrategyType =
+  | 'trend_momentum'
+  | 'mean_reversion'
+  | 'volatility_breakout'
+  | 'regime_adaptive'
+  | 'buy_and_hold_baseline';
+
+export type BacktestSizingMode = 'fixed_fractional' | 'volatility_scaled';
+
+export interface BacktestStrategyInfo {
+  strategy_type: BacktestStrategyType;
+  display_name: string;
+  description: string;
+  default_parameters: Record<string, any>;
+}
+
+export interface BacktestMetrics {
+  sample_sufficient: boolean;
+  insufficiency_reason?: string | null;
+  total_return_pct: number;
+  net_profit: number;
+  gross_profit: number;
+  gross_loss: number;
+  total_costs: number;
+  cost_drag_pct: number;
+  cagr_pct?: number | null;
+  sharpe_ratio?: number | null;
+  sortino_ratio?: number | null;
+  max_drawdown_pct: number;
+  max_drawdown_abs: number;
+  avg_drawdown_pct: number;
+  ulcer_index: number;
+  max_drawdown_duration_bars: number;
+  win_rate_pct?: number | null;
+  profit_factor?: number | null;
+  num_trades: number;
+  winning_trades: number;
+  losing_trades: number;
+  avg_win?: number | null;
+  avg_loss?: number | null;
+  avg_holding_bars?: number | null;
+  avg_holding_minutes?: number | null;
+  exposure_pct: number;
+  turnover_multiple: number;
+  daily_win_rate_pct?: number | null;
+}
+
+export interface BacktestRegimeSlice {
+  regime: string;
+  regime_label: string;
+  bar_count: number;
+  pct_bars: number;
+  entry_trades_count: number;
+  attributed_net_pnl: number;
+  attributed_return_pct: number;
+  metrics: BacktestMetrics;
+}
+
+export interface BacktestTrade {
+  trade_id: number;
+  symbol: string;
+  direction: 'LONG' | 'SHORT';
+  signal_timestamp: string;
+  entry_timestamp: string;
+  exit_timestamp: string;
+  entry_price: number;
+  exit_price: number;
+  entry_fill_price: number;
+  exit_fill_price: number;
+  quantity: number;
+  notional_value: number;
+  entry_regime: string;
+  exit_regime: string;
+  entry_reason: string;
+  exit_reason: string;
+  holding_bars: number;
+  holding_minutes: number;
+  gross_pnl: number;
+  spread_cost: number;
+  slippage_cost: number;
+  commission_cost: number;
+  swap_cost: number;
+  total_cost: number;
+  net_pnl: number;
+  return_pct: number;
+}
+
+export interface BacktestValidationReport {
+  validation_status: 'completed' | 'insufficient_data' | string;
+  notes: string[];
+  train_period?: string | null;
+  test_period?: string | null;
+  train_bars: number;
+  test_bars: number;
+  purge_bars: number;
+  train_metrics?: BacktestMetrics | null;
+  test_metrics?: BacktestMetrics | null;
+  walk_forward_folds: Array<{
+    fold_id: number;
+    train_start: string;
+    train_end: string;
+    test_start: string;
+    test_end: string;
+    train_bars: number;
+    test_bars: number;
+    selected_parameters: Record<string, any>;
+    train_sharpe?: number | null;
+    train_return_pct: number;
+    oos_return_pct: number;
+    oos_sharpe?: number | null;
+    oos_max_drawdown_pct: number;
+    oos_trades: number;
+  }>;
+  walk_forward_oos_mean_return_pct?: number | null;
+  walk_forward_oos_mean_sharpe?: number | null;
+  baseline_name?: string;
+  baseline_test_metrics?: BacktestMetrics | null;
+  excess_return_vs_baseline_pct?: number | null;
+  sensitivity_grid: Array<{
+    param_label: string;
+    params: Record<string, any>;
+    trades: number;
+    total_return_pct: number;
+    sharpe_ratio?: number | null;
+    max_drawdown_pct: number;
+  }>;
+  multi_instrument_robustness: Array<{
+    symbol: string;
+    asset_class: string;
+    status: string;
+    evaluated_bars: number;
+    num_trades: number;
+    total_return_pct?: number | null;
+    sharpe_ratio?: number | null;
+    max_drawdown_pct?: number | null;
+    note?: string | null;
+  }>;
+}
+
+export interface BacktestListItem {
+  run_id: string;
+  name: string;
+  strategy_type: BacktestStrategyType;
+  strategy_version: string;
+  symbol: string;
+  timeframe: string;
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'insufficient_data' | string;
+  created_at: string;
+  completed_at?: string | null;
+  error_message?: string | null;
+  total_return_pct: number;
+  net_profit: number;
+  sharpe_ratio?: number | null;
+  max_drawdown_pct: number;
+  num_trades: number;
+  evaluated_bars: number;
+  sparkline: number[];
+}
+
+export interface BacktestRunDetail {
+  run_id: string;
+  name: string;
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'insufficient_data' | string;
+  created_at: string;
+  completed_at?: string | null;
+  error_message?: string | null;
+  config: {
+    name?: string | null;
+    strategy_type: BacktestStrategyType;
+    strategy_version: string;
+    symbol: string;
+    timeframe: string;
+    start_date?: string | null;
+    end_date?: string | null;
+    parameters: Record<string, any>;
+    execution: Record<string, any>;
+    train_ratio: number;
+    walk_forward_splits: number;
+    run_sensitivity: boolean;
+    run_multi_instrument_robustness: boolean;
+    include_baseline_comparison: boolean;
+  };
+  resolved_costs: {
+    spread_pips: number;
+    pip_size: number;
+    slippage_pips: number;
+    commission_bps: number;
+    swap_daily_bps: number;
+  };
+  data_coverage: {
+    symbol?: string;
+    asset_class?: string;
+    timeframe?: string;
+    total_candles?: number;
+    clean_candles?: number;
+    evaluated_bars?: number;
+    warmup_bars?: number;
+    incomplete_skipped?: number;
+    gap_count?: number;
+    start_timestamp?: string | null;
+    end_timestamp?: string | null;
+    span_days?: number;
+  };
+  overall_metrics: BacktestMetrics;
+  baseline_metrics?: BacktestMetrics | null;
+  regime_performance: BacktestRegimeSlice[];
+  equity_curve: Array<{
+    timestamp: string;
+    equity: number;
+    gross_equity: number;
+    baseline_equity?: number;
+    drawdown_pct: number;
+    drawdown_abs: number;
+    regime: string;
+    position_dir: number;
+    close: number;
+  }>;
+  daily_pnl: Array<{ date: string; net_pnl: number }>;
+  drawdown_episodes: Array<{
+    start_timestamp: string;
+    trough_timestamp: string;
+    recovery_timestamp?: string | null;
+    recovered: boolean;
+    depth_pct: number;
+    depth_abs: number;
+    duration_bars: number;
+  }>;
+  trades: BacktestTrade[];
+  validation?: BacktestValidationReport | null;
+  warnings: string[];
+  methodology: Record<string, string>;
+  limitations: string[];
+}

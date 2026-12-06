@@ -5,6 +5,8 @@ import { QuantLabsPage } from '../features/quant-labs/QuantLabsPage';
 import { Sidebar } from '../components/layout/Sidebar';
 import { api } from '../lib/api-client';
 import type {
+  BacktestListItem,
+  BacktestRunDetail,
   ConditionalRegimeEventsResponse,
   ConditionalRegimeOverviewResponse,
   EventStudyEventsResponse,
@@ -934,6 +936,286 @@ describe('SignalFlow AI - Quant Labs Frontend Suite', () => {
     fireEvent.click(screen.getByText('Run Conditional Analysis'));
     await waitFor(() => {
       expect(runCondSpy).toHaveBeenCalled();
+    });
+  });
+
+  it('navigates Backtesting Lab tab, renders summary/regimes/trades/validation, and executes a backtest', async () => {
+    const mockListItem: BacktestListItem = {
+      run_id: 'bt_ui001',
+      name: 'regime_adaptive • EURUSD (15m)',
+      strategy_type: 'regime_adaptive',
+      strategy_version: '1.0.0',
+      symbol: 'EURUSD',
+      timeframe: '15m',
+      status: 'completed',
+      created_at: '2026-12-06T12:00:00Z',
+      completed_at: '2026-12-06T12:00:02Z',
+      total_return_pct: 4.82,
+      net_profit: 482.5,
+      sharpe_ratio: 1.42,
+      max_drawdown_pct: 2.15,
+      num_trades: 14,
+      evaluated_bars: 500,
+      sparkline: [10000, 10120, 10080, 10310, 10482.5],
+    };
+
+    const mockRunDetail: BacktestRunDetail = {
+      run_id: 'bt_ui001',
+      name: 'regime_adaptive • EURUSD (15m)',
+      status: 'completed',
+      created_at: '2026-12-06T12:00:00Z',
+      completed_at: '2026-12-06T12:00:02Z',
+      config: {
+        name: 'regime_adaptive • EURUSD (15m)',
+        strategy_type: 'regime_adaptive',
+        strategy_version: '1.0.0',
+        symbol: 'EURUSD',
+        timeframe: '15m',
+        parameters: { fast_period: 9, slow_period: 21 },
+        execution: { initial_capital: 10000, position_size_pct: 0.25 },
+        train_ratio: 0.7,
+        walk_forward_splits: 3,
+        run_sensitivity: true,
+        run_multi_instrument_robustness: false,
+        include_baseline_comparison: true,
+      },
+      resolved_costs: {
+        spread_pips: 1.0,
+        pip_size: 0.0001,
+        slippage_pips: 0.2,
+        commission_bps: 0.5,
+        swap_daily_bps: 0.4,
+      },
+      data_coverage: {
+        symbol: 'EURUSD',
+        asset_class: 'FOREX',
+        timeframe: '15m',
+        total_candles: 540,
+        clean_candles: 540,
+        evaluated_bars: 500,
+        warmup_bars: 40,
+        span_days: 45,
+      },
+      overall_metrics: {
+        sample_sufficient: true,
+        total_return_pct: 4.82,
+        net_profit: 482.5,
+        gross_profit: 810.0,
+        gross_loss: -245.0,
+        total_costs: 82.5,
+        cost_drag_pct: 0.825,
+        cagr_pct: 46.1,
+        sharpe_ratio: 1.42,
+        sortino_ratio: 2.05,
+        max_drawdown_pct: 2.15,
+        max_drawdown_abs: 220.0,
+        avg_drawdown_pct: 0.65,
+        ulcer_index: 0.91,
+        max_drawdown_duration_bars: 22,
+        win_rate_pct: 64.3,
+        profit_factor: 2.97,
+        num_trades: 14,
+        winning_trades: 9,
+        losing_trades: 5,
+        avg_win: 81.3,
+        avg_loss: -49.8,
+        avg_holding_bars: 11.2,
+        avg_holding_minutes: 168.0,
+        exposure_pct: 38.5,
+        turnover_multiple: 14.0,
+        daily_win_rate_pct: 61.5,
+      },
+      baseline_metrics: {
+        sample_sufficient: false,
+        total_return_pct: 1.4,
+        net_profit: 140.0,
+        gross_profit: 140.0,
+        gross_loss: 0.0,
+        total_costs: 2.0,
+        cost_drag_pct: 0.02,
+        max_drawdown_pct: 3.1,
+        max_drawdown_abs: 310.0,
+        avg_drawdown_pct: 1.1,
+        ulcer_index: 1.4,
+        max_drawdown_duration_bars: 40,
+        num_trades: 1,
+        winning_trades: 1,
+        losing_trades: 0,
+        exposure_pct: 99.0,
+        turnover_multiple: 1.0,
+      },
+      regime_performance: [
+        {
+          regime: 'TRENDING',
+          regime_label: 'Trending',
+          bar_count: 180,
+          pct_bars: 36.0,
+          entry_trades_count: 6,
+          attributed_net_pnl: 350.0,
+          attributed_return_pct: 3.5,
+          metrics: {
+            sample_sufficient: false,
+            total_return_pct: 3.5,
+            net_profit: 350.0,
+            gross_profit: 410.0,
+            gross_loss: -40.0,
+            total_costs: 20.0,
+            cost_drag_pct: 0.2,
+            max_drawdown_pct: 1.1,
+            max_drawdown_abs: 110.0,
+            avg_drawdown_pct: 0.4,
+            ulcer_index: 0.5,
+            max_drawdown_duration_bars: 10,
+            win_rate_pct: 83.3,
+            profit_factor: 5.5,
+            sharpe_ratio: 1.85,
+            num_trades: 6,
+            winning_trades: 5,
+            losing_trades: 1,
+            exposure_pct: 45.0,
+            turnover_multiple: 6.0,
+          },
+        },
+      ],
+      equity_curve: [
+        { timestamp: '2026-10-20T00:00:00Z', equity: 10000, gross_equity: 10000, baseline_equity: 10000, drawdown_pct: 0, drawdown_abs: 0, regime: 'RANGING', position_dir: 0, close: 1.08 },
+        { timestamp: '2026-11-15T00:00:00Z', equity: 10482.5, gross_equity: 10565, baseline_equity: 10140, drawdown_pct: -0.4, drawdown_abs: -42, regime: 'TRENDING', position_dir: 1, close: 1.095 },
+      ],
+      daily_pnl: [
+        { date: '2026-10-20', net_pnl: 120 },
+        { date: '2026-11-15', net_pnl: -45 },
+      ],
+      drawdown_episodes: [
+        { start_timestamp: '2026-10-22T00:00:00Z', trough_timestamp: '2026-10-24T00:00:00Z', recovery_timestamp: '2026-10-28T00:00:00Z', recovered: true, depth_pct: 2.15, depth_abs: 220, duration_bars: 22 },
+      ],
+      trades: [
+        {
+          trade_id: 1,
+          symbol: 'EURUSD',
+          direction: 'LONG',
+          signal_timestamp: '2026-10-21T01:00:00Z',
+          entry_timestamp: '2026-10-21T01:15:00Z',
+          exit_timestamp: '2026-10-21T04:00:00Z',
+          entry_price: 1.082,
+          exit_price: 1.0885,
+          entry_fill_price: 1.0821,
+          exit_fill_price: 1.0884,
+          quantity: 2300,
+          notional_value: 2500,
+          entry_regime: 'TRENDING',
+          exit_regime: 'TRENDING',
+          entry_reason: 'adaptive[TRENDING]->trend_long',
+          exit_reason: 'take_profit',
+          holding_bars: 11,
+          holding_minutes: 165,
+          gross_pnl: 14.95,
+          spread_cost: 0.23,
+          slippage_cost: 0.05,
+          commission_cost: 0.25,
+          swap_cost: 0.02,
+          total_cost: 0.55,
+          net_pnl: 14.4,
+          return_pct: 0.58,
+        },
+      ],
+      validation: {
+        validation_status: 'completed',
+        notes: ['Chronological split enforced: train/test purge gap verified.'],
+        train_bars: 350,
+        test_bars: 148,
+        purge_bars: 2,
+        train_metrics: {
+          sample_sufficient: true, total_return_pct: 3.1, net_profit: 310, gross_profit: 400, gross_loss: -60, total_costs: 30, cost_drag_pct: 0.3,
+          max_drawdown_pct: 1.8, max_drawdown_abs: 180, avg_drawdown_pct: 0.5, ulcer_index: 0.7, max_drawdown_duration_bars: 12,
+          num_trades: 10, winning_trades: 7, losing_trades: 3, sharpe_ratio: 1.35, exposure_pct: 35, turnover_multiple: 10,
+        },
+        test_metrics: {
+          sample_sufficient: false, total_return_pct: 1.7, net_profit: 170, gross_profit: 210, gross_loss: -30, total_costs: 10, cost_drag_pct: 0.1,
+          max_drawdown_pct: 1.2, max_drawdown_abs: 120, avg_drawdown_pct: 0.4, ulcer_index: 0.5, max_drawdown_duration_bars: 8,
+          num_trades: 4, winning_trades: 3, losing_trades: 1, sharpe_ratio: 1.5, exposure_pct: 40, turnover_multiple: 4,
+        },
+        walk_forward_folds: [
+          {
+            fold_id: 1,
+            train_start: '2026-10-20T00:00:00Z',
+            train_end: '2026-11-01T00:00:00Z',
+            test_start: '2026-11-01T01:00:00Z',
+            test_end: '2026-11-08T00:00:00Z',
+            train_bars: 200,
+            test_bars: 100,
+            selected_parameters: { fast_period: 9, slow_period: 21 },
+            train_sharpe: 1.25,
+            train_return_pct: 2.1,
+            oos_return_pct: 1.4,
+            oos_sharpe: 1.32,
+            oos_max_drawdown_pct: 1.1,
+            oos_trades: 5,
+          },
+        ],
+        walk_forward_oos_mean_return_pct: 1.4,
+        walk_forward_oos_mean_sharpe: 1.32,
+        baseline_test_metrics: {
+          sample_sufficient: false, total_return_pct: 0.6, net_profit: 60, gross_profit: 62, gross_loss: 0, total_costs: 2, cost_drag_pct: 0.02,
+          max_drawdown_pct: 2.0, max_drawdown_abs: 200, avg_drawdown_pct: 0.8, ulcer_index: 0.9, max_drawdown_duration_bars: 14,
+          num_trades: 1, winning_trades: 1, losing_trades: 0, exposure_pct: 99, turnover_multiple: 1,
+        },
+        excess_return_vs_baseline_pct: 1.1,
+        sensitivity_grid: [
+          { param_label: 'EMA(9/21)', params: { fast_period: 9, slow_period: 21 }, trades: 10, total_return_pct: 3.1, sharpe_ratio: 1.35, max_drawdown_pct: 1.8 },
+        ],
+        multi_instrument_robustness: [],
+      },
+      warnings: [],
+      methodology: { execution_timing: 'Next bar open fill.' },
+      limitations: ['Strictly research-only simulation.'],
+    };
+
+    vi.spyOn(api, 'getQuantResearchComparisons').mockResolvedValue(mockComparisons);
+    vi.spyOn(api, 'getQuantResearchAblation').mockResolvedValue(mockAblation);
+    vi.spyOn(api, 'getQuantResearchExperiments').mockResolvedValue({ count: 0, mlflow_available: false, experiments: [] });
+    vi.spyOn(api, 'getQuantPerformanceSummary').mockResolvedValue(mockPerf);
+    vi.spyOn(api, 'getQuantValidationSummary').mockResolvedValue(mockValidation);
+    vi.spyOn(api, 'getBacktestStrategies').mockResolvedValue({
+      count: 1,
+      strategies: [
+        {
+          strategy_type: 'regime_adaptive',
+          display_name: 'Regime-Adaptive Switcher',
+          description: 'Switches by causal regime',
+          default_parameters: {},
+        },
+      ],
+    });
+    vi.spyOn(api, 'listBacktests').mockResolvedValue({ count: 1, runs: [mockListItem] });
+    vi.spyOn(api, 'getBacktestDetail').mockResolvedValue(mockRunDetail);
+    const runBtSpy = vi.spyOn(api, 'runBacktest').mockResolvedValue(mockRunDetail);
+
+    render(<QuantLabsPage />);
+
+    fireEvent.click(screen.getByText('Backtesting Lab'));
+    await waitFor(() => {
+      expect(screen.getByText(/Regime-Aware Strategy Backtesting Terminal/i)).toBeInTheDocument();
+      expect(screen.getByText(/EQUITY CURVE & UNDERWATER DRAWDOWN/i)).toBeInTheDocument();
+      expect(screen.getByText(/DRAWDOWN EPISODES/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('Regimes & Trades'));
+    await waitFor(() => {
+      expect(screen.getByText(/Regime-Wise Strategy Performance/i)).toBeInTheDocument();
+      expect(screen.getByText(/Simulated Trade History/i)).toBeInTheDocument();
+      expect(screen.getByText(/take_profit/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('Validation'));
+    await waitFor(() => {
+      expect(screen.getByText(/UNTOUCHED OOS TEST/i)).toBeInTheDocument();
+      expect(screen.getByText(/Chronological Walk-Forward Evaluation/i)).toBeInTheDocument();
+      expect(screen.getByText(/Parameter Sensitivity Sweep/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('Run Backtest'));
+    await waitFor(() => {
+      expect(runBtSpy).toHaveBeenCalled();
     });
   });
 });
