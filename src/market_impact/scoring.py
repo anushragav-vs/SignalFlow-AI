@@ -5,7 +5,7 @@ and maps scores to configurable impact levels: LOW, MEDIUM, HIGH, CRITICAL.
 """
 
 import re
-from typing import Dict, List, Tuple, Optional, Any
+from typing import Dict, List, Tuple, Optional, Any, Set
 from dataclasses import dataclass
 
 from src.market_impact.models import (
@@ -82,6 +82,10 @@ SURPRISE_LOW_PATTERN = re.compile(
     r"\b(in line|as expected|matches forecast|meets consensus|unchanged as expected|modest|slightly|incremental)\b",
     re.IGNORECASE,
 )
+EQUITY_CATALYST_PATTERN = re.compile(
+    r"\b(earnings|revenue|eps|guidance|acquisition|merger|buyback|antitrust|sec filing|dividend|margin|quarterly results|split)\b",
+    re.IGNORECASE,
+)
 
 
 class ImpactScoringEngine:
@@ -140,11 +144,12 @@ class ImpactScoringEngine:
         importance: int,
         surprise: int,
         category: EventCategory,
+        has_equity_catalyst: bool = False,
     ) -> int:
         raw = int(importance * 0.55 + surprise * 0.45)
         if category in ("financial_crises", "banking_events", "central_bank_decisions", "interest_rate_announcements"):
             raw = max(raw, 75)
-        elif category == "other_financial_events":
+        elif category == "other_financial_events" and not has_equity_catalyst:
             raw = min(raw, 20)
         return max(5, min(99, raw))
 
@@ -153,12 +158,13 @@ class ImpactScoringEngine:
         text: str,
         category: EventCategory,
         is_live: bool = True,
+        has_equity_catalyst: bool = False,
     ) -> int:
         if not is_live:
             return 30
         if "update" in text.lower() or "recap" in text.lower() or "chat" in text.lower():
             return 25
-        if category == "other_financial_events":
+        if category == "other_financial_events" and not has_equity_catalyst:
             return 25
         return 75
 
@@ -170,13 +176,22 @@ class ImpactScoringEngine:
         num_affected_instruments: int,
         has_direct_instrument: bool,
         is_live: bool = True,
+        asset_classes: Optional[Set[str]] = None,
     ) -> ImpactDimensions:
+        ac_set = asset_classes or set()
+        has_equity_catalyst = (
+            "EQUITY" in ac_set
+            and has_direct_instrument
+            and bool(EQUITY_CATALYST_PATTERN.search(text or ""))
+        )
         econ = CATEGORY_BASE_IMPORTANCE.get(category, 25)
+        if has_equity_catalyst and econ < 68:
+            econ = 68
         surp = self.evaluate_surprise_magnitude(text)
         inst = self.evaluate_instrument_relevance(num_affected_instruments, has_direct_instrument, category)
         src = self.evaluate_source_reliability(publisher)
-        nov = self.evaluate_news_novelty(text, category, is_live)
-        vol = self.evaluate_potential_volatility(econ, surp, category)
+        nov = self.evaluate_news_novelty(text, category, is_live, has_equity_catalyst=has_equity_catalyst)
+        vol = self.evaluate_potential_volatility(econ, surp, category, has_equity_catalyst=has_equity_catalyst)
 
         return ImpactDimensions(
             economic_importance=econ,

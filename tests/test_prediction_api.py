@@ -21,13 +21,15 @@ class TestPredictionAPI(unittest.TestCase):
         data = get_prediction_pairs()
         self.assertIsInstance(data, list)
         symbols = [item["symbol"] for item in data]
-        self.assertIn("EUR/USD", symbols)
-        self.assertIn("GBP/USD", symbols)
-        self.assertIn("XAU/USD", symbols)
+        self.assertIn("EURUSD", symbols)
+        self.assertIn("GBPUSD", symbols)
+        self.assertIn("XAUUSD", symbols)
+        self.assertIn("XAGUSD", symbols)
+        self.assertNotIn("USD/JPY", symbols)
 
-        # Verify commodity distinction
-        gold = next(item for item in data if item["symbol"] == "XAU/USD")
-        self.assertEqual(gold["asset_class"], "commodity")
+        # Verify commodity/metal distinction
+        gold = next(item for item in data if item["symbol"] == "XAUUSD")
+        self.assertEqual(gold["asset_class"], "METAL")
         self.assertTrue(gold["is_commodity"])
 
     def test_get_forex_candles(self):
@@ -40,11 +42,11 @@ class TestPredictionAPI(unittest.TestCase):
             self.assertIn("low", candle)
             self.assertIn("close", candle)
             self.assertIn("timestamp", candle)
-            self.assertEqual(candle["symbol"], "EUR/USD")
+            self.assertEqual(candle["symbol"], "EURUSD")
 
     def test_get_forex_forecast(self):
         data = get_forex_forecast(symbol="EUR/USD", timeframe="15m")
-        self.assertEqual(data["symbol"], "EUR/USD")
+        self.assertEqual(data["symbol"], "EURUSD")
         self.assertEqual(data["timeframe"], "15m")
         self.assertIn("forecast", data)
         self.assertIn("market_only_forecast", data)

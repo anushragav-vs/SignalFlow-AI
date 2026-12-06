@@ -12,10 +12,13 @@ import { api } from '../lib/api-client';
 
 const mockInstrumentsSummary: InstrumentSummary[] = [
   {
-    symbol: 'EUR/USD',
+    symbol: 'EURUSD',
+    display_name: 'Euro / US Dollar',
     name: 'Euro / US Dollar',
+    asset_class: 'FOREX',
     base_currency: 'EUR',
     quote_currency: 'USD',
+    is_fixed: true,
     total_mentions: 24,
     direct_count: 8,
     indirect_count: 14,
@@ -25,17 +28,23 @@ const mockInstrumentsSummary: InstrumentSummary[] = [
     sentiments: { Bullish: 4, Bearish: 16, Neutral: 4, Noise: 0 },
   },
   {
-    symbol: 'USD/JPY',
-    name: 'US Dollar / Japanese Yen',
-    base_currency: 'USD',
-    quote_currency: 'JPY',
+    symbol: 'AAPL',
+    display_name: 'Apple Inc.',
+    name: 'Apple Inc.',
+    company_name: 'Apple Inc.',
+    asset_class: 'EQUITY',
+    rank: 1,
+    market_cap: 5039250000000,
+    base_currency: null,
+    quote_currency: 'USD',
+    is_fixed: false,
     total_mentions: 18,
-    direct_count: 5,
-    indirect_count: 11,
-    potential_count: 2,
-    avg_impact_score: 62.0,
+    direct_count: 15,
+    indirect_count: 3,
+    potential_count: 0,
+    avg_impact_score: 72.0,
     dominant_sentiment: 'Bullish',
-    sentiments: { Bullish: 12, Bearish: 3, Neutral: 3, Noise: 0 },
+    sentiments: { Bullish: 14, Bearish: 2, Neutral: 2, Noise: 0 },
   },
 ];
 
@@ -218,21 +227,21 @@ const mockIntelligenceSignals: Signal[] = [
     ],
     affected_instruments: [
       {
-        symbol: 'EUR/USD',
+        symbol: 'EURUSD',
         relationship: 'indirect',
         confidence: 0.89,
         reason: 'Unexpected rate hikes alter yield spread differentials and capital flows.',
         mentioned_explicitly: false,
       },
       {
-        symbol: 'USD/JPY',
-        relationship: 'indirect',
-        confidence: 0.89,
-        reason: 'US rate adjustments impact bilateral yield spreads against JPY.',
-        mentioned_explicitly: false,
+        symbol: 'AAPL',
+        relationship: 'direct',
+        confidence: 0.98,
+        reason: 'Apple equity sensitivity to US discount rate.',
+        mentioned_explicitly: true,
       },
     ],
-    affected_assets: ['EUR/USD', 'USD/JPY', 'USD'],
+    affected_assets: ['EURUSD', 'AAPL', 'USD'],
   },
   {
     id: 102,
@@ -267,14 +276,14 @@ const mockIntelligenceSignals: Signal[] = [
     ],
     affected_instruments: [
       {
-        symbol: 'EUR/USD',
+        symbol: 'EURUSD',
         relationship: 'indirect',
         confidence: 0.85,
-        reason: 'ECB decisions directly steer EUR valuation against major currencies.',
+        reason: 'ECB decisions directly steer EUR valuation against Euro/US Dollar.',
         mentioned_explicitly: false,
       },
     ],
-    affected_assets: ['EUR/USD', 'EUR'],
+    affected_assets: ['EURUSD', 'EUR'],
   },
 ];
 
@@ -293,12 +302,12 @@ describe('Market Intelligence Frontend Test Suite', () => {
 
     // Title banner
     expect(screen.getByRole('heading', { level: 1, name: /Market Intelligence/i })).toBeInTheDocument();
-    expect(screen.getByText(/AI-powered forex news analysis and market impact monitoring/i)).toBeInTheDocument();
+    expect(screen.getByText(/Dynamic Top-20 US Mega-Cap Equities/i)).toBeInTheDocument();
 
     // Verify 4 compact metrics cards
     await waitFor(() => {
       expect(screen.getByText('Total Detected Events')).toBeInTheDocument();
-      expect(screen.getByText('Affected Forex Pairs')).toBeInTheDocument();
+      expect(screen.getByText('Active Market Universe')).toBeInTheDocument();
       expect(screen.getByText('High-Impact Events')).toBeInTheDocument();
       expect(screen.getByText('Critical-Impact Events')).toBeInTheDocument();
     });
@@ -308,29 +317,40 @@ describe('Market Intelligence Frontend Test Suite', () => {
     expect(screen.getAllByText(/Market Impact Predictor/i).length).toBeGreaterThan(0);
   });
 
-  it('renders SmartTickerDetectionPanel with currency filters and badges', () => {
+  it('renders SmartTickerDetectionPanel with currency, company names, stale banner, and badges', () => {
     render(
       <SmartTickerDetectionPanel
         signals={mockIntelligenceSignals}
         instrumentsSummary={mockInstrumentsSummary}
+        universeStatus={{
+          provider: 'nasdaq_screener',
+          refresh_status: 'stale',
+          last_successful_update: '2026-12-06T07:00:00Z',
+          is_stale: true,
+          stock_count: 20,
+          fixed_count: 4,
+          total_count: 24,
+          error_message: 'Upstream rate limit',
+        }}
         onSelectInstrument={vi.fn()}
         onOpenSignalDetail={vi.fn()}
       />
     );
 
-    // Instruments carousel / quick filters
-    expect(screen.getAllByText('EUR/USD').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('USD/JPY').length).toBeGreaterThan(0);
+    // Instruments cards with company name + rank + stale notice
+    expect(screen.getAllByText('EURUSD').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('AAPL').length).toBeGreaterThan(0);
+    expect(screen.getByText('Apple Inc.')).toBeInTheDocument();
+    expect(screen.getByText(/Stale Ranking Cache/i)).toBeInTheDocument();
+    expect(screen.getByText(/Upstream rate limit/i)).toBeInTheDocument();
 
-    // Headlines
+    // Headlines & relationship badges
     expect(screen.getAllByText(/Federal Reserve delivers surprise 50 bps/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/European Central Bank maintains neutral stance/i)).toBeInTheDocument();
-
-    // Relationship badges
     expect(screen.getAllByText('indirect').length).toBeGreaterThan(0);
   });
 
-  it('filters signals by instrument pair in SmartTickerDetectionPanel', () => {
+  it('filters signals by instrument symbol in SmartTickerDetectionPanel', () => {
     render(
       <SmartTickerDetectionPanel
         signals={mockIntelligenceSignals}
@@ -340,11 +360,11 @@ describe('Market Intelligence Frontend Test Suite', () => {
       />
     );
 
-    // Filter by USD/JPY
-    const pairSelect = screen.getByDisplayValue(/All Pairs/i);
-    fireEvent.change(pairSelect, { target: { value: 'USD/JPY' } });
+    // Filter by AAPL
+    const pairSelect = screen.getByDisplayValue(/All Instruments/i);
+    fireEvent.change(pairSelect, { target: { value: 'AAPL' } });
 
-    // Fed signal mentions USD/JPY, ECB does not
+    // Fed/Apple signal mentions AAPL, ECB does not
     expect(screen.getByText(/Federal Reserve delivers surprise 50 bps/i)).toBeInTheDocument();
     expect(screen.queryByText(/European Central Bank maintains neutral stance/i)).not.toBeInTheDocument();
   });
@@ -398,8 +418,8 @@ describe('Market Intelligence Frontend Test Suite', () => {
     expect(screen.getByText('Inflation')).toBeInTheDocument();
 
     // Affected Instruments
-    expect(screen.getByText('EUR/USD')).toBeInTheDocument();
-    expect(screen.getByText('USD/JPY')).toBeInTheDocument();
+    expect(screen.getByText('EURUSD')).toBeInTheDocument();
+    expect(screen.getByText('AAPL')).toBeInTheDocument();
     expect(screen.getByText(/Unexpected rate hikes alter yield spread differentials/i)).toBeInTheDocument();
 
     // Impact Dimensions
@@ -471,12 +491,13 @@ describe('Market Intelligence Frontend Test Suite', () => {
 
   it('renders ForexInstrumentDetailModal empty state correctly', async () => {
     vi.mocked(api.getIntelligenceInstrumentDetail).mockResolvedValueOnce({
-      symbol: 'NZD/USD',
-      name: 'New Zealand Dollar / US Dollar',
-      base_currency: 'NZD',
+      symbol: 'XAGUSD',
+      name: 'Silver / US Dollar',
+      asset_class: 'METAL',
+      base_currency: 'XAG',
       quote_currency: 'USD',
-      category: 'major',
-      aliases: ['NZDUSD', 'Kiwi'],
+      category: 'metal',
+      aliases: ['XAGUSD', 'Spot Silver'],
       total_correlated_signals: 0,
       direct_count: 0,
       indirect_count: 0,
@@ -489,7 +510,7 @@ describe('Market Intelligence Frontend Test Suite', () => {
       sentiment_counts: { Bullish: 0, Bearish: 0, Neutral: 0 },
       dominant_sentiment: 'Neutral',
       sentiment_score: 50,
-      related_central_banks: ['Reserve Bank of New Zealand (RBNZ)'],
+      related_central_banks: ['Federal Reserve (Fed)'],
       related_currencies: ['NZD', 'USD'],
       macro_indicators: ['Interest Rate Decisions'],
       market_quote: { price: 0.6120, change_pct: 0.10, change_abs: 0.0006, is_positive: true },

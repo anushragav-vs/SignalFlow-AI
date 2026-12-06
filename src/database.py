@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional, Iterator
 
 from config import config
+from src.market_universe.registry import market_universe_registry
 from src.deduplication import (
     normalize_headline,
     canonicalize_url,
@@ -136,6 +137,8 @@ class SignalFlowDatabase:
                 ("impact_methodology", "TEXT"),
                 ("impact_limitations_json", "TEXT"),
                 ("article_fingerprint", "TEXT"),
+                ("universe_version", "TEXT DEFAULT 'v2-24asset'"),
+                ("legacy_instruments_json", "TEXT"),
             ]
             for col_name, col_type in columns_to_ensure:
                 if col_name not in existing_cols:
@@ -156,9 +159,13 @@ class SignalFlowDatabase:
                     target_value TEXT,
                     min_confidence REAL DEFAULT 0.80,
                     enabled INTEGER DEFAULT 1,
+                    is_legacy INTEGER DEFAULT 0,
                     created_at TEXT NOT NULL
                 )
             """)
+            ar_cols = {row["name"] for row in conn.execute("PRAGMA table_info(alert_rules)").fetchall()}
+            if "is_legacy" not in ar_cols:
+                conn.execute("ALTER TABLE alert_rules ADD COLUMN is_legacy INTEGER DEFAULT 0")
 
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS market_alerts (
@@ -192,10 +199,84 @@ class SignalFlowDatabase:
                     ("Federal Reserve Announcement", "central_bank_event", "Federal Reserve", 0.75, 1, ts),
                 )
                 conn.execute(
-                    "INSERT INTO alert_rules (name, condition_type, target_value, min_confidence, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    ("EUR/USD Watchlist Transmission", "watchlist_pair", "EUR/USD", 0.80, 1, ts),
+                    "INSERT INTO alert_rules (name, condition_type, target_value, min_confidence, enabled, is_legacy, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    ("EURUSD Watchlist Transmission", "watchlist_pair", "EURUSD", 0.80, 1, 0, ts),
                 )
                 conn.commit()
+
+            self._migrate_historical_universe(conn)
+
+    def _migrate_historical_universe(self, conn: sqlite3.Connection) -> None:
+        """
+        Non-destructively standardizes active fixed aliases and marks unsupported historical records
+        as legacy without deleting any signals or alert history.
+        """
+        fixed_map = {"EUR/USD": "EURUSD", "GBP/USD": "GBPUSD", "XAU/USD": "XAUUSD", "XAG/USD": "XAGUSD"}
+        for old_sym, new_sym in fixed_map.items():
+            conn.execute(
+                "UPDATE alert_rules SET target_value = ?, is_legacy = 0 WHERE condition_type = 'watchlist_pair' AND UPPER(target_value) = ?",
+                (new_sym, old_sym),
+            )
+            conn.execute(
+                "UPDATE alert_rules SET name = REPLACE(name, ?, ?) WHERE name LIKE ?",
+                (old_sym, new_sym, f"%{old_sym}%"),
+            )
+
+        rules = conn.execute("SELECT id, condition_type, target_value FROM alert_rules").fetchall()
+        for r in rules:
+            ctype = r["condition_type"]
+            tval = r["target_value"]
+            if ctype == "watchlist_pair" and tval:
+                if not market_universe_registry.is_supported(tval):
+                    conn.execute("UPDATE alert_rules SET enabled = 0, is_legacy = 1 WHERE id = ?", (r["id"],))
+            elif ctype == "currency_mention" and tval:
+                if tval.strip().upper() not in ("USD", "EUR", "GBP", "XAU", "XAG"):
+                    conn.execute("UPDATE alert_rules SET enabled = 0, is_legacy = 1 WHERE id = ?", (r["id"],))
+
+        # Preserve all historical signals; separate unsupported entries into legacy_instruments_json without deleting rows
+        sig_rows = conn.execute(
+            "SELECT id, affected_instruments_json, legacy_instruments_json FROM signals WHERE affected_instruments_json IS NOT NULL"
+        ).fetchall()
+        for row in sig_rows:
+            try:
+                insts = json.loads(row["affected_instruments_json"] or "[]")
+            except Exception:
+                continue
+            if not isinstance(insts, list) or not insts:
+                continue
+            active_list = []
+            legacy_list = []
+            changed = False
+            seen_active = set()
+            for item in insts:
+                if not isinstance(item, dict) or not item.get("symbol"):
+                    continue
+                orig = str(item["symbol"])
+                norm = market_universe_registry.normalize_symbol(orig)
+                if norm and market_universe_registry.is_supported(norm):
+                    if orig != norm:
+                        changed = True
+                    if norm not in seen_active:
+                        seen_active.add(norm)
+                        active_list.append({**item, "symbol": norm})
+                else:
+                    changed = True
+                    legacy_list.append({**item, "symbol": orig, "is_legacy": True})
+            if changed:
+                conn.execute(
+                    """
+                    UPDATE signals
+                    SET affected_instruments_json = ?,
+                        legacy_instruments_json = COALESCE(legacy_instruments_json, ?)
+                    WHERE id = ?
+                    """,
+                    (
+                        json.dumps(active_list),
+                        json.dumps(legacy_list) if legacy_list else row["legacy_instruments_json"],
+                        row["id"],
+                    ),
+                )
+        conn.commit()
 
     def find_existing_signal_id(
         self,
@@ -796,15 +877,33 @@ class SignalFlowDatabase:
         min_confidence: float = 0.80,
         enabled: bool = True,
     ) -> int:
+        resolved_target = target_value
+        if condition_type == "watchlist_pair":
+            if not target_value:
+                raise ValueError("watchlist_pair rule requires an active instrument symbol.")
+            norm = market_universe_registry.normalize_symbol(target_value)
+            if not norm or not market_universe_registry.is_supported(norm):
+                raise ValueError(
+                    f"Unsupported watchlist instrument '{target_value}'. Only active instruments in the 24-asset universe are allowed."
+                )
+            resolved_target = norm
+        elif condition_type == "currency_mention":
+            curr = (target_value or "").strip().upper()
+            if curr not in ("USD", "EUR", "GBP", "XAU", "XAG"):
+                raise ValueError(
+                    f"Unsupported currency '{target_value}'. Active currencies: USD, EUR, GBP, XAU, XAG."
+                )
+            resolved_target = curr
+
         ts = datetime.now(timezone.utc).isoformat()
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
                 """
-                INSERT INTO alert_rules (name, condition_type, target_value, min_confidence, enabled, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO alert_rules (name, condition_type, target_value, min_confidence, enabled, is_legacy, created_at)
+                VALUES (?, ?, ?, ?, ?, 0, ?)
                 """,
-                (name, condition_type, target_value, min_confidence, 1 if enabled else 0, ts),
+                (name, condition_type, resolved_target, min_confidence, 1 if enabled else 0, ts),
             )
             conn.commit()
             return cursor.lastrowid
@@ -899,8 +998,9 @@ class SignalFlowDatabase:
                 params.extend([f"%{search}%", f"%{search}%"])
 
             if symbol:
+                norm_sym = market_universe_registry.normalize_symbol(symbol) or symbol
                 query += " AND affected_instruments_json LIKE ?"
-                params.append(f"%{symbol}%")
+                params.append(f"%{norm_sym}%")
 
             query += " ORDER BY id DESC LIMIT ?"
             params.append(limit)

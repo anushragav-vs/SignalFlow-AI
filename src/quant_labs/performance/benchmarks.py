@@ -56,8 +56,8 @@ class PerformanceBenchmarkSuite:
         pipe = FeaturePipeline()
         # Fit a baseline research model once for batch/row inference throughput
         seed_candles = generate_benchmark_candles(90)
-        seed_data = pipe.prepare_training_dataset(seed_candles, "EUR/USD", "15m", [])
-        model = build_research_model("lightgbm", "EUR/USD", "15m", n_estimators=30)
+        seed_data = pipe.prepare_training_dataset(seed_candles, "EURUSD", "15m", [])
+        model = build_research_model("lightgbm", "EURUSD", "15m", n_estimators=30)
         model.fit(seed_data["X_full"], seed_data["y_return"], seed_data["y_direction"])
 
         results: List[Dict[str, Any]] = []
@@ -74,19 +74,19 @@ class PerformanceBenchmarkSuite:
 
             # 2. News alignment throughput
             t1 = time.perf_counter()
-            df_news = compute_news_features_for_series(df_t.copy(), "EUR/USD", signals)
+            df_news = compute_news_features_for_series(df_t.copy(), "EURUSD", signals)
             news_sec = max(time.perf_counter() - t1, 1e-9)
 
             # 3. Full feature engineering throughput (40 features * rows)
             t2 = time.perf_counter()
-            df_full = pipe.transform(candles, "EUR/USD", "15m", signals, include_targets=True, drop_warmup=False)
+            df_full = pipe.transform(candles, "EURUSD", "15m", signals, include_targets=True, drop_warmup=False)
             feat_sec = max(time.perf_counter() - t2, 1e-9)
 
             # 4. Prediction generation throughput across workload rows
             X_mat = df_full[FULL_FEATURE_COLS].fillna(0.0).to_numpy(dtype=np.float32)
             t3 = time.perf_counter()
             for i in range(len(X_mat)):
-                model.predict(X_mat[i : i + 1], float(candles[i].close), candles[i].timestamp, "EUR/USD", "15m")
+                model.predict(X_mat[i : i + 1], float(candles[i].close), candles[i].timestamp, "EURUSD", "15m")
             pred_sec = max(time.perf_counter() - t3, 1e-9)
 
             results.append({
@@ -122,8 +122,8 @@ class PerformanceBenchmarkSuite:
         base_df = compute_technical_indicators(candles)[["timestamp", "close"]].copy()
 
         # Verify mathematical equivalence first
-        df_orig = _compute_news_features_legacy(base_df.copy(), "EUR/USD", signals)
-        df_opt = compute_news_features_for_series(base_df.copy(), "EUR/USD", signals)
+        df_orig = _compute_news_features_legacy(base_df.copy(), "EURUSD", signals)
+        df_opt = compute_news_features_for_series(base_df.copy(), "EURUSD", signals)
 
         arr_orig = df_orig[NEWS_FEATURE_COLS].to_numpy(dtype=float)
         arr_opt = df_opt[NEWS_FEATURE_COLS].to_numpy(dtype=float)
@@ -135,21 +135,21 @@ class PerformanceBenchmarkSuite:
         opt_times_ms: List[float] = []
         for _ in range(iterations):
             t0 = time.perf_counter()
-            _ = _compute_news_features_legacy(base_df.copy(), "EUR/USD", signals)
+            _ = _compute_news_features_legacy(base_df.copy(), "EURUSD", signals)
             orig_times_ms.append((time.perf_counter() - t0) * 1000.0)
 
             t1 = time.perf_counter()
-            _ = compute_news_features_for_series(base_df.copy(), "EUR/USD", signals)
+            _ = compute_news_features_for_series(base_df.copy(), "EURUSD", signals)
             opt_times_ms.append((time.perf_counter() - t1) * 1000.0)
 
         # Isolated peak memory probe
         tracemalloc.start()
-        _ = _compute_news_features_legacy(base_df.copy(), "EUR/USD", signals)
+        _ = _compute_news_features_legacy(base_df.copy(), "EURUSD", signals)
         _, orig_peak_bytes = tracemalloc.get_traced_memory()
         tracemalloc.stop()
 
         tracemalloc.start()
-        _ = compute_news_features_for_series(base_df.copy(), "EUR/USD", signals)
+        _ = compute_news_features_for_series(base_df.copy(), "EURUSD", signals)
         _, opt_peak_bytes = tracemalloc.get_traced_memory()
         tracemalloc.stop()
 

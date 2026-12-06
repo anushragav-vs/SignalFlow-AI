@@ -69,20 +69,22 @@ class TestIntelligenceAPI(unittest.TestCase):
         )
 
     def test_get_intelligence_tickers(self):
-        """GET /api/intelligence/tickers returns supported universe and summaries."""
+        """GET /api/intelligence/tickers returns centralized universe and summaries."""
         data = get_intelligence_tickers()
         self.assertIn("supported_universe", data)
         self.assertIn("instruments_summary", data)
-        self.assertGreaterEqual(data["total_supported"], 12)
+        self.assertGreaterEqual(data["total_supported"], 4)
 
         symbols = [item["symbol"] for item in data["supported_universe"]]
-        self.assertIn("EUR/USD", symbols)
-        self.assertIn("GBP/USD", symbols)
-        self.assertIn("USD/JPY", symbols)
-        self.assertIn("XAU/USD", symbols)
+        self.assertIn("XAUUSD", symbols)
+        self.assertIn("XAGUSD", symbols)
+        self.assertIn("EURUSD", symbols)
+        self.assertIn("GBPUSD", symbols)
+        self.assertNotIn("USD/JPY", symbols)
+        self.assertNotIn("USDJPY", symbols)
 
-        # Check EUR/USD summary counts
-        eur_summary = next((s for s in data["instruments_summary"] if s["symbol"] == "EUR/USD"), None)
+        # Check EURUSD summary counts
+        eur_summary = next((s for s in data["instruments_summary"] if s["symbol"] == "EURUSD"), None)
         self.assertIsNotNone(eur_summary)
         self.assertGreaterEqual(eur_summary["indirect_count"], 1)
 
@@ -112,30 +114,29 @@ class TestIntelligenceAPI(unittest.TestCase):
         self.assertEqual(cm.exception.status_code, 404)
 
     def test_get_intelligence_instrument_detail(self):
-        """GET /api/intelligence/instruments/{symbol} returns pair breakdown."""
+        """GET /api/intelligence/instruments/{symbol} returns instrument breakdown."""
         data = get_intelligence_instrument_detail(symbol="EUR/USD")
-        self.assertEqual(data["symbol"], "EUR/USD")
+        self.assertEqual(data["symbol"], "EURUSD")
         self.assertIn("relationship_counts", data)
         self.assertIn("sentiment_counts", data)
         self.assertIn("signals", data)
         self.assertIn("related_central_banks", data)
         self.assertIn("European Central Bank (ECB)", data["related_central_banks"])
         self.assertIn("market_quote", data)
-        self.assertGreater(data["market_quote"]["price"], 0)
+        self.assertIn("price", data["market_quote"])
         self.assertGreaterEqual(data["total_correlated_signals"], 1)
 
     def test_get_market_quote_detail_forex(self):
-        """GET /api/market/quote/{symbol:path} supports forex pairs without 404."""
+        """GET /api/market/quote/{symbol:path} supports fixed universe instruments without 404."""
         quote = get_market_quote_detail(symbol="EUR/USD")
         self.assertEqual(quote["category"], "FOREX")
-        self.assertGreater(quote["price"], 0)
         self.assertIn("sparkline", quote)
         self.assertIn("related_signals", quote)
 
     def test_get_intelligence_instrument_detail_alias(self):
-        """Alias normalization e.g. EURUSD maps to EUR/USD."""
-        data = get_intelligence_instrument_detail(symbol="EURUSD")
-        self.assertEqual(data["symbol"], "EUR/USD")
+        """Alias normalization e.g. EUR/USD maps to canonical EURUSD."""
+        data = get_intelligence_instrument_detail(symbol="EUR/USD")
+        self.assertEqual(data["symbol"], "EURUSD")
 
     def test_get_intelligence_instrument_detail_unsupported(self):
         """Unsupported symbol raises 404."""

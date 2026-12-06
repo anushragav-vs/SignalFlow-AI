@@ -38,7 +38,7 @@ class ImpactDimensions(BaseModel):
 
 
 class AffectedImpactInstrument(BaseModel):
-    symbol: str = Field(..., description="Canonical forex symbol e.g. EUR/USD")
+    symbol: str = Field(..., description="Canonical market universe symbol e.g. EURUSD, XAUUSD, AAPL")
     relationship: str = Field(..., description="direct, indirect, or potential")
     potential_direction: PotentialDirection = Field(default="uncertain", description="Directional bias: bullish, bearish, mixed, or uncertain")
     reason: str = Field(..., description="Economic reasoning for impact on this instrument")

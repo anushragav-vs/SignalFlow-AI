@@ -19,6 +19,7 @@ from src.deduplication import compute_article_fingerprint
 from src.gemini_service import GeminiService, GeminiAnalysisResult
 from src.database import SignalFlowDatabase
 from src.rss_service import NormalizedArticle
+from src.market_universe.registry import market_universe_registry
 from src.ticker_detection import SmartTickerDetector, TickerDetectionResult
 from src.market_impact import MarketImpactPredictor, MarketImpactResult
 from src.alerts import AlertEngine
@@ -249,19 +250,32 @@ class SignalFlowPipeline:
             except Exception as e:
                 logger.warning(f"Failed to evaluate alert rules for signal {sig_id}: {e}")
 
-            # Update Gemini fields if invoked
+            # Update Gemini fields if invoked — constrain emitted assets/peers strictly to active universe
             if gemini_res:
                 analysis = gemini_res.analysis
                 facts = analysis.reported_facts if analysis else []
                 mech = analysis.transmission_mechanism if analysis else ""
-                assets = analysis.affected_assets if analysis else []
+                raw_assets = analysis.affected_assets if analysis else []
+                assets = []
+                for item in raw_assets:
+                    norm_a = market_universe_registry.normalize_symbol(str(item))
+                    if norm_a and norm_a not in assets and market_universe_registry.is_supported(norm_a):
+                        assets.append(norm_a)
+                if not assets and ticker_res.affected_instruments:
+                    assets = [inst.symbol for inst in ticker_res.affected_instruments[:5]]
+
                 imps = analysis.directional_implications if analysis else ""
                 risks = analysis.uncertainties_and_risks if analysis else []
                 hyps = analysis.analytical_hypotheses if analysis else []
                 watchpoints = analysis.catalyst_watchpoints if analysis else []
                 horizon = analysis.market_impact_horizon if analysis else ""
                 risk_level = analysis.institutional_risk_level if analysis else ""
-                peers = analysis.peer_impact if analysis else []
+                raw_peers = analysis.peer_impact if analysis else []
+                peers = []
+                for p in raw_peers:
+                    norm_p = market_universe_registry.normalize_symbol(str(p))
+                    if norm_p and norm_p not in peers and market_universe_registry.is_supported(norm_p):
+                        peers.append(norm_p)
 
                 self.db.update_gemini_analysis(
                     signal_id=sig_id,

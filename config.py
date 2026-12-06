@@ -20,8 +20,7 @@ FINANCIAL_DISCLAIMER = (
 
 DEFAULT_RSS_FEEDS = {
     "Yahoo Finance Markets": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=^GSPC,^DJI,^IXIC",
-    "Yahoo Finance Tech Stocks": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=NVDA,AAPL,MSFT,TSLA,GOOGL",
-    "Yahoo Finance Top Stories": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=^GSPC,^DJI,^IXIC",
+    "Yahoo Finance Top Stories": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=EURUSD=X,GBPUSD=X,GC=F,SI=F",
     "CNBC Market News": "https://www.cnbc.com/id/10000664/device/rss/rss.html",
     "MarketWatch Top Stories": "https://feeds.content.dowjones.io/public/rss/mw_topstories",
     "Wall Street Journal Markets": "https://feeds.a.dj.com/rss/RSSMarketsMain.xml",
@@ -73,6 +72,31 @@ class AppConfig:
     forex_provider_default: str = os.environ.get("FOREX_PROVIDER_DEFAULT", "twelvedata")
     forex_rate_limit_per_min: int = int(os.environ.get("FOREX_RATE_LIMIT_PER_MIN", "8"))
 
+    # Centralized Market Universe & Dynamic US Mega-Cap Equity Ranking Configuration
+    stock_universe_provider: str = os.environ.get("STOCK_UNIVERSE_PROVIDER", "nasdaq")
+    stock_universe_api_key: Optional[str] = (
+        os.environ.get("STOCK_UNIVERSE_API_KEY") or os.environ.get("FMP_API_KEY")
+    )
+    stock_universe_refresh_interval_sec: int = int(
+        os.environ.get("STOCK_UNIVERSE_REFRESH_INTERVAL_SEC", "21600")
+    )
+    stock_universe_cache_ttl_sec: int = int(
+        os.environ.get("STOCK_UNIVERSE_CACHE_TTL_SEC", "86400")
+    )
+    stock_universe_max_stocks: int = int(
+        os.environ.get("STOCK_UNIVERSE_MAX_STOCKS", "20")
+    )
+    stock_universe_exclude_etfs: bool = _parse_bool_env("STOCK_UNIVERSE_EXCLUDE_ETFS", True)
+    stock_universe_exclude_funds: bool = _parse_bool_env("STOCK_UNIVERSE_EXCLUDE_FUNDS", True)
+    stock_universe_exclude_adrs: bool = _parse_bool_env("STOCK_UNIVERSE_EXCLUDE_ADRS", True)
+    stock_universe_exclude_non_us: bool = _parse_bool_env("STOCK_UNIVERSE_EXCLUDE_NON_US", True)
+    stock_universe_deduplicate_share_classes: bool = _parse_bool_env(
+        "STOCK_UNIVERSE_DEDUPLICATE_SHARE_CLASSES", True
+    )
+    stock_universe_auto_refresh: bool = _parse_bool_env(
+        "STOCK_UNIVERSE_AUTO_REFRESH", False
+    )
+
     # Persistence
     sqlite_db_path: str = os.environ.get("SQLITE_DB_PATH", "signalflow.db")
 
@@ -112,6 +136,18 @@ class AppConfig:
         if not self.twelve_data_api_key or not self.twelve_data_api_key.strip():
             return "NOT_CONFIGURED"
         k = self.twelve_data_api_key.strip()
+        if len(k) <= 8:
+            return "********"
+        return f"{k[:4]}...{k[-4:]} ({len(k)} chars)"
+
+    def is_stock_universe_key_configured(self) -> bool:
+        return bool(self.stock_universe_api_key and self.stock_universe_api_key.strip())
+
+    def get_masked_stock_universe_key(self) -> str:
+        """Returns masked representation of stock universe provider API key without exposing secret."""
+        if not self.stock_universe_api_key or not self.stock_universe_api_key.strip():
+            return "NOT_CONFIGURED"
+        k = self.stock_universe_api_key.strip()
         if len(k) <= 8:
             return "********"
         return f"{k[:4]}...{k[-4:]} ({len(k)} chars)"

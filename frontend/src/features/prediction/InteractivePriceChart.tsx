@@ -11,6 +11,7 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { LineChart, Sparkles } from 'lucide-react';
+import { inferAssetClass } from '../../lib/universe';
 import type { ForexCandleData, ForexPredictionResult } from '../../types';
 
 interface InteractivePriceChartProps {
@@ -33,8 +34,7 @@ export const InteractivePriceChart: React.FC<InteractivePriceChartProps> = ({
     );
   }
 
-  const isGold = forecast.symbol.includes('XAU');
-  const digits = isGold ? 2 : 5;
+  const digits = inferAssetClass(forecast.symbol) === 'FOREX' ? 5 : 2;
 
   // Format candles for recharts
   const chartData = candles.map((c, idx) => {

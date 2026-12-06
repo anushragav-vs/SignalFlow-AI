@@ -81,12 +81,12 @@ const mockSignals: Signal[] = [
 ];
 
 describe('SignalFlow AI - Frontend Component Test Suite', () => {
-  it('renders the TopMarketRibbon with macro indexes', () => {
+  it('renders the TopMarketRibbon with centralized fixed universe instruments', () => {
     render(<TopMarketRibbon />);
-    expect(screen.getByText('NASDAQ')).toBeInTheDocument();
-    expect(screen.getByText('S&P 500')).toBeInTheDocument();
-    expect(screen.getByText('DOW JONES')).toBeInTheDocument();
-    expect(screen.getByText('NVDA')).toBeInTheDocument();
+    expect(screen.getByText('XAUUSD')).toBeInTheDocument();
+    expect(screen.getByText('XAGUSD')).toBeInTheDocument();
+    expect(screen.getByText('EURUSD')).toBeInTheDocument();
+    expect(screen.getByText('GBPUSD')).toBeInTheDocument();
   });
 
   it('renders Header with integration badges and active status', () => {
@@ -137,7 +137,7 @@ describe('SignalFlow AI - Frontend Component Test Suite', () => {
     expect(screen.getByText(/Unconfirmed rumor of regional bank merger talks/i)).toBeInTheDocument();
 
     // Type in search query
-    const searchInput = screen.getByPlaceholderText(/Search Ticker or Headline/i);
+    const searchInput = screen.getByPlaceholderText(/Search Instrument or Headline/i);
     fireEvent.change(searchInput, { target: { value: 'Nvidia' } });
 
     // Only Nvidia should remain visible

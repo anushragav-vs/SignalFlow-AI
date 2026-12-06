@@ -186,7 +186,7 @@ class TestQuantResearchLab(unittest.TestCase):
             peer_candles={"GBP/USD": candles_gbp},
             persist=True,
         )
-        self.assertIn("GBP/USD", res_with_peers["cross_currency_peers"])
+        self.assertIn("GBPUSD", res_with_peers["cross_currency_peers"])
         group_e_yes = next(e for e in res_with_peers["experiments"] if e["group_key"] == "E_tech_news_cross_currency")
         self.assertTrue(group_e_yes["cross_currency_available"])
         self.assertEqual(len(self.tracker.list_experiments(experiment_type="ablation_study")), 5)

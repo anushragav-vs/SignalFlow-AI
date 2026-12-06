@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import type { Signal, InstrumentSummary, AlertRule, MarketAlert, IntelligenceStats } from '../../types';
+import type {
+  Signal,
+  InstrumentSummary,
+  AlertRule,
+  MarketAlert,
+  IntelligenceStats,
+  UniverseRefreshStatus,
+} from '../../types';
 import { api } from '../../lib/api-client';
 import { SmartTickerDetectionPanel } from './SmartTickerDetectionPanel';
 import { MarketImpactPanel } from './MarketImpactPanel';
@@ -47,6 +54,7 @@ export const MarketIntelligencePage: React.FC<MarketIntelligencePageProps> = ({
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [unreadAlertCount, setUnreadAlertCount] = useState<number>(0);
   const [stats, setStats] = useState<IntelligenceStats | null>(null);
+  const [universeStatus, setUniverseStatus] = useState<UniverseRefreshStatus | null>(null);
 
   // Modals
   const [selectedSignalForModal, setSelectedSignalForModal] = useState<Signal | null>(null);
@@ -67,6 +75,7 @@ export const MarketIntelligencePage: React.FC<MarketIntelligencePageProps> = ({
       ]);
 
       setInstrumentsSummary(tickerRes.instruments_summary || []);
+      setUniverseStatus(tickerRes.universe_status || null);
       setImpactData({
         distribution: impactRes.distribution || {},
         dimension_averages: impactRes.dimension_averages || {},
@@ -140,7 +149,7 @@ export const MarketIntelligencePage: React.FC<MarketIntelligencePageProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                AI-powered forex news analysis and market impact monitoring.
+                AI-powered financial news analysis across fixed Metals/Forex and Dynamic Top-20 US Mega-Cap Equities.
               </p>
             </div>
           </div>
@@ -186,13 +195,13 @@ export const MarketIntelligencePage: React.FC<MarketIntelligencePageProps> = ({
 
           <div className="bg-[#0c162e] border border-[#1a2d52] rounded-xl p-3.5 transition-all hover:border-cyan-500/30">
             <div className="flex items-center justify-between text-slate-400 text-xs mb-1">
-              <span className="font-mono text-[11px] uppercase tracking-wider">Affected Forex Pairs</span>
+              <span className="font-mono text-[11px] uppercase tracking-wider">Active Market Universe</span>
               <Layers className="w-3.5 h-3.5 text-blue-400" />
             </div>
             <div className="text-2xl font-black font-mono text-white tracking-tight">
-              {instrumentsSummary.length > 0 ? instrumentsSummary.length : 12}
+              {instrumentsSummary.length}
             </div>
-            <div className="text-[10px] text-slate-400 font-mono mt-0.5">Tracked currency pairs</div>
+            <div className="text-[10px] text-slate-400 font-mono mt-0.5">4 Fixed + Top-20 US Equities</div>
           </div>
 
           <div className="bg-[#0c162e] border border-[#1a2d52] rounded-xl p-3.5 transition-all hover:border-amber-500/30">
@@ -232,7 +241,7 @@ export const MarketIntelligencePage: React.FC<MarketIntelligencePageProps> = ({
           <Layers className="w-4 h-4" />
           <span>Smart Ticker Detection</span>
           <span className="ml-1 px-1.5 py-0.5 rounded text-[10px] bg-[#162540] text-slate-300 font-mono">
-            {instrumentsSummary.length || 12}
+            {instrumentsSummary.length}
           </span>
         </button>
 
@@ -257,6 +266,7 @@ export const MarketIntelligencePage: React.FC<MarketIntelligencePageProps> = ({
         <SmartTickerDetectionPanel
           signals={signals}
           instrumentsSummary={instrumentsSummary}
+          universeStatus={universeStatus}
           onSelectInstrument={(sym) => setSelectedForexPairForModal(sym)}
           onOpenSignalDetail={(sig) => setSelectedSignalForModal(sig)}
         />

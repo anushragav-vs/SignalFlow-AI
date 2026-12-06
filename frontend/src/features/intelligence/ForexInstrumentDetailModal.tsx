@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { api } from '../../lib/api-client';
+import { formatAssetPrice, formatMarketCap } from '../../lib/universe';
 import type { ForexInstrumentDetail, Signal } from '../../types';
 import {
   X,
@@ -282,15 +283,22 @@ export const ForexInstrumentDetailModal: React.FC<ForexInstrumentDetailModalProp
                   <div className="text-[11px] font-mono uppercase text-slate-400 tracking-wider flex items-center gap-2">
                     <span>Reference Spot Rate</span>
                     <span className="text-slate-600">•</span>
-                    <span className="text-cyan-400">{data.base_currency}/{data.quote_currency}</span>
+                    <span className="text-cyan-400">
+                      {data.company_name
+                        ? `${data.company_name} (${data.asset_class || 'EQUITY'})`
+                        : `${data.base_currency || ''}/${data.quote_currency || 'USD'}`}
+                    </span>
                   </div>
                   <div className="flex items-baseline gap-3">
                     <span className="text-3xl md:text-4xl font-extrabold text-white font-mono tracking-tight">
-                      {quote?.price
-                        ? Number(quote.price).toFixed(data.base_currency === 'JPY' || data.quote_currency === 'JPY' ? 2 : 4)
-                        : '1.0850'}
+                      {formatAssetPrice(quote?.price, data.symbol, data.asset_class || data.category, 4)}
                     </span>
-                    {quote?.change_pct !== undefined && (
+                    {data.market_cap ? (
+                      <span className="text-xs font-mono text-slate-300 bg-[#0d1830] px-2 py-0.5 rounded border border-[#1d3158]">
+                        MCap: {formatMarketCap(data.market_cap)}
+                      </span>
+                    ) : null}
+                    {quote?.change_pct !== undefined && quote?.change_pct !== null && (
                       <span
                         className={`flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-mono font-bold ${
                           isQuotePositive

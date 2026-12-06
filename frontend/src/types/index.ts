@@ -62,7 +62,7 @@ export interface Signal {
 
 export interface DetectedEntity {
   name: string;
-  entity_type: 'forex_pair' | 'currency' | 'central_bank' | 'economic_indicator' | 'commodity' | string;
+  entity_type: 'forex_pair' | 'currency' | 'central_bank' | 'economic_indicator' | 'commodity' | 'equity' | string;
   mention_type: 'explicit' | 'implicit' | 'contextual' | string;
   raw_match?: string;
   confidence?: number;
@@ -125,20 +125,94 @@ export interface AlertRule {
   created_at: string;
 }
 
+export type AssetClass = 'METAL' | 'FOREX' | 'EQUITY';
+
+export interface UniverseInstrument {
+  symbol: string;
+  display_name: string;
+  asset_class: AssetClass;
+  exchange: string;
+  base_currency?: string | null;
+  quote_currency: string;
+  company_name?: string | null;
+  aliases: string[];
+  is_active: boolean;
+  is_fixed: boolean;
+  provider_symbols: Record<string, string>;
+  market_cap?: number | null;
+  rank?: number | null;
+  sector?: string | null;
+  industry?: string | null;
+  pip_size: number;
+  pip_decimal: number;
+  trading_calendar: string;
+  last_verified_at?: string;
+}
+
+export interface UniverseRefreshStatus {
+  provider: string;
+  refresh_status: 'fresh' | 'cached' | 'stale' | 'failed' | 'uninitialized' | string;
+  last_successful_update?: string | null;
+  last_attempt_at?: string | null;
+  cache_expires_at?: string | null;
+  is_stale: boolean;
+  stock_count: number;
+  fixed_count: number;
+  total_count: number;
+  error_message?: string | null;
+  eligibility_rules?: Record<string, any>;
+}
+
+export interface MarketUniverseResponse {
+  supported_instruments: UniverseInstrument[];
+  fixed_instruments: UniverseInstrument[];
+  stock_ranking: UniverseInstrument[];
+  asset_classes: AssetClass[];
+  counts: {
+    fixed: number;
+    metals: number;
+    forex: number;
+    equity: number;
+    total: number;
+  };
+  data_source: string;
+  last_successful_update?: string | null;
+  last_attempt_at?: string | null;
+  cache_expires_at?: string | null;
+  refresh_status: 'fresh' | 'cached' | 'stale' | 'failed' | 'uninitialized' | string;
+  is_stale: boolean;
+  error_message?: string | null;
+  eligibility_rules?: Record<string, any>;
+}
+
 export interface SupportedInstrument {
   symbol: string;
+  display_name?: string;
   name: string;
-  base_currency: string;
+  asset_class?: AssetClass | string;
+  exchange?: string;
+  base_currency?: string | null;
   quote_currency: string;
+  company_name?: string | null;
+  market_cap?: number | null;
+  rank?: number | null;
+  is_fixed?: boolean;
   category: string;
   aliases: string[];
 }
 
 export interface InstrumentSummary {
   symbol: string;
+  display_name?: string;
   name: string;
-  base_currency: string;
+  asset_class?: AssetClass | string;
+  exchange?: string;
+  base_currency?: string | null;
   quote_currency: string;
+  company_name?: string | null;
+  market_cap?: number | null;
+  rank?: number | null;
+  is_fixed?: boolean;
   total_mentions: number;
   direct_count: number;
   indirect_count: number;
@@ -151,7 +225,12 @@ export interface InstrumentSummary {
 export interface ForexInstrumentDetail {
   symbol: string;
   name: string;
-  base_currency: string;
+  asset_class?: AssetClass | string;
+  exchange?: string;
+  company_name?: string | null;
+  market_cap?: number | null;
+  rank?: number | null;
+  base_currency?: string | null;
   quote_currency: string;
   category: string;
   aliases: string[];
@@ -192,22 +271,27 @@ export interface MarketTicker {
   display_symbol: string;
   label: string;
   category: string;
+  asset_class?: AssetClass | string;
   name: string;
-  price: number;
-  prev_close: number;
-  change_abs: number;
-  change_pct: number;
+  company_name?: string | null;
+  market_cap?: number | null;
+  rank?: number | null;
+  price: number | null;
+  prev_close: number | null;
+  change_abs: number | null;
+  change_pct: number | null;
   is_positive: boolean;
-  day_high?: number;
-  day_low?: number;
-  year_high?: number;
-  year_low?: number;
-  volume?: number;
+  day_high?: number | null;
+  day_low?: number | null;
+  year_high?: number | null;
+  year_low?: number | null;
+  volume?: number | null;
   currency: string;
   exchange: string;
   sparkline: number[];
   updated_at: string;
   is_live: boolean;
+  data_status?: string;
 }
 
 export interface StockDetail extends MarketTicker {
@@ -297,19 +381,29 @@ export type PredictionTimeframe = '15m' | '1h' | '4h' | '1D' | '1W';
 
 export interface ForexInstrument {
   symbol: string;
+  display_name?: string;
   name: string;
-  base_currency: string;
+  base_currency?: string | null;
   quote_currency: string;
+  exchange?: string;
+  company_name?: string | null;
+  market_cap?: number | null;
+  rank?: number | null;
   pip_size: number;
-  asset_class: 'forex' | 'commodity' | string;
+  pip_decimal?: number;
+  asset_class: AssetClass | string;
+  is_fixed?: boolean;
   is_commodity: boolean;
-  price: number;
-  change_pct_24h?: number;
-  bid?: number;
-  ask?: number;
-  spread?: number;
-  timestamp: string;
-  provider: string;
+  is_equity?: boolean;
+  trading_calendar?: string;
+  price: number | null;
+  change_pct_24h?: number | null;
+  bid?: number | null;
+  ask?: number | null;
+  spread?: number | null;
+  timestamp?: string | null;
+  provider?: string | null;
+  data_status?: string;
 }
 
 export interface ForexPredictionResult {

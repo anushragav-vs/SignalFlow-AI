@@ -81,10 +81,12 @@ class TestIntelligencePipelineIntegration(unittest.TestCase):
         ticker_res = res.ticker_result
         self.assertIn("USD", ticker_res.currencies)
         detected_symbols = {inst.symbol: inst for inst in ticker_res.affected_instruments}
-        self.assertIn("EUR/USD", detected_symbols)
-        self.assertEqual(detected_symbols["EUR/USD"].relationship, "indirect")
-        self.assertIn("XAU/USD", detected_symbols)
-        self.assertEqual(detected_symbols["XAU/USD"].relationship, "potential")
+        self.assertIn("EURUSD", detected_symbols)
+        self.assertEqual(detected_symbols["EURUSD"].relationship, "indirect")
+        self.assertIn("XAUUSD", detected_symbols)
+        self.assertEqual(detected_symbols["XAUUSD"].relationship, "potential")
+        self.assertIn("XAGUSD", detected_symbols)
+        self.assertNotIn("USD/JPY", detected_symbols)
 
         # 3. Market impact assertions
         impact_res = res.impact_result
@@ -103,7 +105,7 @@ class TestIntelligencePipelineIntegration(unittest.TestCase):
         self.assertEqual(saved_signal["impact_score"], impact_res.impact_score)
         self.assertEqual(saved_signal["impact_level"], impact_res.impact_level)
         self.assertEqual(saved_signal["event_category"], "interest_rate_announcements")
-        self.assertIn("EUR/USD", saved_signal["affected_instruments_json"])
+        self.assertIn("EURUSD", saved_signal["affected_instruments_json"])
         self.assertIn("Federal Reserve", saved_signal["detected_entities_json"])
 
     def test_noise_headline_preserves_policy_and_runs_intelligence(self):

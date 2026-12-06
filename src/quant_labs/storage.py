@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Iterator, List, Optional
 
 from config import config
+from src.forex_data.base import normalize_forex_symbol
+from src.market_universe.registry import market_universe_registry
 
 logger = logging.getLogger(__name__)
 
@@ -129,10 +131,20 @@ class QuantLabsStorage:
                 CREATE INDEX IF NOT EXISTS idx_qdrift_sym_ts
                 ON quant_drift_snapshots (symbol, timeframe, created_at)
             """)
+            for tbl in ("quant_experiments", "quant_validation_runs", "quant_drift_snapshots"):
+                t_cols = {row["name"] for row in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
+                if "is_legacy" not in t_cols:
+                    conn.execute(f"ALTER TABLE {tbl} ADD COLUMN is_legacy INTEGER DEFAULT 0")
+                for old_s, new_s in (("EUR/USD", "EURUSD"), ("GBP/USD", "GBPUSD"), ("XAU/USD", "XAUUSD"), ("XAG/USD", "XAGUSD")):
+                    conn.execute(f"UPDATE {tbl} SET symbol = ?, is_legacy = 0 WHERE symbol = ?", (new_s, old_s))
+                for row in conn.execute(f"SELECT DISTINCT symbol FROM {tbl}").fetchall():
+                    if not market_universe_registry.is_supported(row["symbol"]):
+                        conn.execute(f"UPDATE {tbl} SET is_legacy = 1 WHERE symbol = ?", (row["symbol"],))
             conn.commit()
 
     def save_experiment(self, record: Dict[str, Any]) -> str:
-        """Persists a reproducible research experiment record."""
+        """Persists a reproducible research experiment record strictly for supported instruments."""
+        norm_sym = normalize_forex_symbol(record["symbol"], strict=True)
         created_at = record.get("created_at") or datetime.now(timezone.utc).isoformat()
         with self._get_connection() as conn:
             conn.execute(
@@ -142,14 +154,14 @@ class QuantLabsStorage:
                     model_name, model_version, feature_config, dataset_version,
                     git_commit, train_period, val_period, test_period,
                     hyperparameters_json, metrics_json, explainability_json,
-                    windows_json, status, created_at
+                    windows_json, status, is_legacy, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                 """,
                 (
                     record["experiment_id"],
                     record["experiment_type"],
-                    record["symbol"],
+                    norm_sym,
                     record["timeframe"],
                     record["model_name"],
                     record["model_version"],
@@ -182,7 +194,7 @@ class QuantLabsStorage:
         params: List[Any] = []
         if symbol:
             query += " AND symbol = ?"
-            params.append(symbol)
+            params.append(normalize_forex_symbol(symbol))
         if timeframe:
             query += " AND timeframe = ?"
             params.append(timeframe)
@@ -280,20 +292,21 @@ class QuantLabsStorage:
         return results
 
     def save_validation_run(self, record: Dict[str, Any]) -> str:
-        """Persists a validation audit run."""
+        """Persists a validation audit run strictly for supported instruments."""
+        norm_sym = normalize_forex_symbol(record["symbol"], strict=True)
         created_at = record.get("created_at") or datetime.now(timezone.utc).isoformat()
         with self._get_connection() as conn:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO quant_validation_runs (
                     validation_id, symbol, timeframe, check_type, status,
-                    summary_json, warnings_json, errors_json, created_at
+                    summary_json, warnings_json, errors_json, is_legacy, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                 """,
                 (
                     record["validation_id"],
-                    record["symbol"],
+                    norm_sym,
                     record["timeframe"],
                     record["check_type"],
                     record["status"],
@@ -320,7 +333,7 @@ class QuantLabsStorage:
             params.append(check_type)
         if symbol:
             query += " AND symbol = ?"
-            params.append(symbol)
+            params.append(normalize_forex_symbol(symbol))
         query += " ORDER BY created_at DESC LIMIT ?"
         params.append(limit)
 
@@ -343,7 +356,8 @@ class QuantLabsStorage:
         ]
 
     def save_drift_snapshot(self, record: Dict[str, Any]) -> str:
-        """Persists a statistical drift snapshot."""
+        """Persists a statistical drift snapshot strictly for supported instruments."""
+        norm_sym = normalize_forex_symbol(record["symbol"], strict=True)
         created_at = record.get("created_at") or datetime.now(timezone.utc).isoformat()
         with self._get_connection() as conn:
             conn.execute(
@@ -351,13 +365,13 @@ class QuantLabsStorage:
                 INSERT OR REPLACE INTO quant_drift_snapshots (
                     snapshot_id, symbol, timeframe, model_version,
                     drift_status, psi_max, ks_pvalue_min,
-                    rolling_error_delta, details_json, created_at
+                    rolling_error_delta, details_json, is_legacy, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                 """,
                 (
                     record["snapshot_id"],
-                    record["symbol"],
+                    norm_sym,
                     record["timeframe"],
                     record["model_version"],
                     record["drift_status"],
@@ -382,7 +396,7 @@ class QuantLabsStorage:
         params: List[Any] = []
         if symbol:
             query += " AND symbol = ?"
-            params.append(symbol)
+            params.append(normalize_forex_symbol(symbol))
         if timeframe:
             query += " AND timeframe = ?"
             params.append(timeframe)

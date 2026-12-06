@@ -10,26 +10,22 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional, Any
 import requests
 
+from src.market_universe.registry import market_universe_registry
 from src.forex_data.base import (
     BaseForexProvider,
     ForexCandle,
     ForexQuote,
     normalize_forex_symbol,
     get_asset_class,
-    PRECIOUS_METALS,
 )
 
 logger = logging.getLogger(__name__)
 
 YAHOO_SYMBOL_MAP = {
-    "EUR/USD": "EURUSD=X",
-    "GBP/USD": "GBPUSD=X",
-    "USD/JPY": "USDJPY=X",
-    "AUD/USD": "AUDUSD=X",
-    "USD/CAD": "USDCAD=X",
-    "USD/CHF": "USDCHF=X",
-    "NZD/USD": "NZDUSD=X",
-    "XAU/USD": "GC=F",
+    "EURUSD": "EURUSD=X",
+    "GBPUSD": "GBPUSD=X",
+    "XAUUSD": "GC=F",
+    "XAGUSD": "SI=F",
 }
 
 YAHOO_TIMEFRAME_MAP = {
@@ -61,19 +57,24 @@ class YahooForexProvider(BaseForexProvider):
     def provider_name(self) -> str:
         return "yahoo"
 
+    def is_available(self) -> bool:
+        return True
+
     def _to_yahoo_ticker(self, symbol: str) -> str:
-        norm = normalize_forex_symbol(symbol)
+        norm = normalize_forex_symbol(symbol, strict=True)
+        mapped = market_universe_registry.get_provider_symbol(norm, "yahoo")
+        if mapped:
+            return mapped
         if norm in YAHOO_SYMBOL_MAP:
             return YAHOO_SYMBOL_MAP[norm]
-        # General conversion e.g. EUR/JPY -> EURJPY=X
-        clean = norm.replace("/", "")
-        return f"{clean}=X"
+        # Equities use ticker directly without =X (e.g. AAPL, BRK-B)
+        return norm
 
     def get_latest_quote(self, symbol: str) -> ForexQuote:
         """
         Fetches live price quote for the given symbol via Yahoo chart endpoint.
         """
-        norm_sym = normalize_forex_symbol(symbol)
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
         ticker = self._to_yahoo_ticker(norm_sym)
         asset_class = get_asset_class(norm_sym)
         url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1m&range=1d"
@@ -124,8 +125,10 @@ class YahooForexProvider(BaseForexProvider):
         """
         Fetches historical candles from Yahoo Finance chart API.
         """
-        norm_sym = normalize_forex_symbol(symbol)
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
         ticker = self._to_yahoo_ticker(norm_sym)
+        asset_class = get_asset_class(norm_sym)
+        digits = 2 if asset_class in ("METAL", "EQUITY") else 5
         tf_cfg = YAHOO_TIMEFRAME_MAP.get(timeframe)
         if not tf_cfg:
             raise ValueError(f"Unsupported timeframe '{timeframe}'. Must be one of {list(YAHOO_TIMEFRAME_MAP.keys())}")
@@ -158,10 +161,10 @@ class YahooForexProvider(BaseForexProvider):
                     symbol=norm_sym,
                     timeframe=timeframe if timeframe != "4h" else "1h",
                     timestamp=dt_str,
-                    open=round(float(o), 5),
-                    high=round(float(h), 5),
-                    low=round(float(l), 5),
-                    close=round(float(c), 5),
+                    open=round(float(o), digits),
+                    high=round(float(h), digits),
+                    low=round(float(l), digits),
+                    close=round(float(c), digits),
                     volume=float(v),
                     is_complete=True,
                     provider=self.provider_name,

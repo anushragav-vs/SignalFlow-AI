@@ -9,7 +9,7 @@ from typing import List, Dict, Any, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from src.forex_data.base import ForexCandle, normalize_forex_symbol
+from src.forex_data.base import ForexCandle, get_asset_class, normalize_forex_symbol
 from src.features.technical_features import compute_technical_indicators
 from src.features.temporal_features import compute_temporal_features
 from src.features.news_features import compute_news_features_for_series
@@ -96,11 +96,13 @@ class FeaturePipeline:
         if not candles:
             return pd.DataFrame()
 
+        asset_class = get_asset_class(symbol)
+
         # Step 1: Technical indicators
         df = compute_technical_indicators(candles)
 
-        # Step 2: Temporal session features
-        df = compute_temporal_features(df)
+        # Step 2: Temporal session features (asset-class calendar aware)
+        df = compute_temporal_features(df, asset_class=asset_class)
 
         # Step 3: Zero-lookahead news features
         signals = raw_signals or []
@@ -113,7 +115,7 @@ class FeaturePipeline:
 
         # Step 4: Targets
         if include_targets:
-            df = compute_prediction_targets(df=df, timeframe=timeframe)
+            df = compute_prediction_targets(df=df, timeframe=timeframe, asset_class=asset_class)
 
         # Step 5: Warmup trimming
         if drop_warmup and len(df) > self.warmup_periods:

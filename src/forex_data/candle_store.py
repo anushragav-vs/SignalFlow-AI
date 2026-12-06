@@ -10,8 +10,10 @@ from datetime import datetime, timezone
 from typing import List, Optional, Tuple, Dict, Any
 
 from config import config
+from src.market_universe.registry import market_universe_registry
 from src.forex_data.base import (
     ForexCandle,
+    get_asset_class,
     normalize_forex_symbol,
 )
 
@@ -54,10 +56,17 @@ class ForexCandleStore:
                     volume REAL DEFAULT 0.0,
                     is_complete INTEGER DEFAULT 1,
                     provider TEXT NOT NULL,
+                    asset_class TEXT DEFAULT 'FOREX',
+                    is_legacy INTEGER DEFAULT 0,
                     created_at TEXT NOT NULL,
                     UNIQUE(symbol, timeframe, timestamp)
                 )
             """)
+            cols = {row["name"] for row in conn.execute("PRAGMA table_info(forex_candles)").fetchall()}
+            if "asset_class" not in cols:
+                conn.execute("ALTER TABLE forex_candles ADD COLUMN asset_class TEXT DEFAULT 'FOREX'")
+            if "is_legacy" not in cols:
+                conn.execute("ALTER TABLE forex_candles ADD COLUMN is_legacy INTEGER DEFAULT 0")
             conn.execute("""
                 CREATE INDEX IF NOT EXISTS idx_candles_sym_tf_ts 
                 ON forex_candles (symbol, timeframe, timestamp)
@@ -66,6 +75,28 @@ class ForexCandleStore:
                 CREATE INDEX IF NOT EXISTS idx_candles_ts 
                 ON forex_candles (timestamp)
             """)
+
+            # Non-destructive migration of legacy slash fixed symbols -> canonical (EURUSD, GBPUSD, XAUUSD, XAGUSD)
+            for old_sym, new_sym, ac in (
+                ("EUR/USD", "EURUSD", "FOREX"),
+                ("GBP/USD", "GBPUSD", "FOREX"),
+                ("XAU/USD", "XAUUSD", "METAL"),
+                ("XAG/USD", "XAGUSD", "METAL"),
+            ):
+                conn.execute(
+                    """
+                    UPDATE OR IGNORE forex_candles
+                    SET symbol = ?, asset_class = ?, is_legacy = 0
+                    WHERE symbol = ?
+                    """,
+                    (new_sym, ac, old_sym),
+                )
+            # Mark any remaining unsupported historical symbols as legacy without deleting rows
+            distinct_syms = [r["symbol"] for r in conn.execute("SELECT DISTINCT symbol FROM forex_candles").fetchall()]
+            for dsym in distinct_syms:
+                if not market_universe_registry.is_supported(dsym):
+                    conn.execute("UPDATE forex_candles SET is_legacy = 1 WHERE symbol = ?", (dsym,))
+
             conn.commit()
 
     def save_candles(self, candles: List[ForexCandle]) -> int:
@@ -81,9 +112,11 @@ class ForexCandleStore:
             return 0
 
         now_iso = datetime.now(timezone.utc).isoformat()
-        records = [
-            (
-                normalize_forex_symbol(c.symbol),
+        records = []
+        for c in valid_candles:
+            norm_sym = normalize_forex_symbol(c.symbol, strict=True)
+            records.append((
+                norm_sym,
                 c.timeframe,
                 c.timestamp,
                 c.open,
@@ -93,10 +126,10 @@ class ForexCandleStore:
                 c.volume,
                 1 if c.is_complete else 0,
                 c.provider,
+                get_asset_class(norm_sym),
+                0,
                 now_iso,
-            )
-            for c in valid_candles
-        ]
+            ))
 
         with self._get_connection() as conn:
             cursor = conn.cursor()
@@ -104,9 +137,9 @@ class ForexCandleStore:
                 """
                 INSERT INTO forex_candles (
                     symbol, timeframe, timestamp, open, high, low, close,
-                    volume, is_complete, provider, created_at
+                    volume, is_complete, provider, asset_class, is_legacy, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(symbol, timeframe, timestamp) DO UPDATE SET
                     open=excluded.open,
                     high=excluded.high,
@@ -115,6 +148,8 @@ class ForexCandleStore:
                     volume=excluded.volume,
                     is_complete=excluded.is_complete,
                     provider=excluded.provider,
+                    asset_class=excluded.asset_class,
+                    is_legacy=0,
                     created_at=excluded.created_at
                 """,
                 records,

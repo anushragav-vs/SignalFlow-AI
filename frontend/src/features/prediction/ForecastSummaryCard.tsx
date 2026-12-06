@@ -9,6 +9,7 @@ import {
   Activity,
   Layers,
 } from 'lucide-react';
+import { formatAssetPrice, getPricePrecision } from '../../lib/universe';
 import type { ForexPredictionResult } from '../../types';
 
 interface ForecastSummaryCardProps {
@@ -22,8 +23,7 @@ export const ForecastSummaryCard: React.FC<ForecastSummaryCardProps> = ({
 }) => {
   const isBullish = forecast.direction === 'Bullish';
   const isBearish = forecast.direction === 'Bearish';
-  const isGold = forecast.symbol.includes('XAU') || forecast.current_price > 500;
-  const digits = isGold ? 2 : 5;
+  const digits = getPricePrecision(forecast.symbol);
 
   const returnPositive = forecast.expected_return >= 0;
 
@@ -76,10 +76,10 @@ export const ForecastSummaryCard: React.FC<ForecastSummaryCardProps> = ({
             Target Settlement Price
           </span>
           <div className="font-mono text-xl sm:text-2xl font-black text-white mt-1">
-            {isGold ? `$${forecast.target_price.toFixed(2)}` : forecast.target_price.toFixed(digits)}
+            {formatAssetPrice(forecast.target_price, forecast.symbol, undefined, digits)}
           </div>
           <span className="text-[10px] font-mono text-slate-400 mt-1">
-            Current: {isGold ? `$${forecast.current_price.toFixed(2)}` : forecast.current_price.toFixed(digits)}
+            Current: {formatAssetPrice(forecast.current_price, forecast.symbol, undefined, digits)}
           </span>
         </div>
 

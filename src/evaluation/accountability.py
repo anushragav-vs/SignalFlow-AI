@@ -10,7 +10,8 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional, Any
 
 from config import config
-from src.forex_data.base import ForexCandle, normalize_forex_symbol
+from src.market_universe.registry import market_universe_registry
+from src.forex_data.base import ForexCandle, get_asset_class, normalize_forex_symbol
 from src.features.targets import TIMEFRAME_DIRECTION_THRESHOLDS
 from src.models.base_model import PredictionResult
 
@@ -76,6 +77,10 @@ class PredictionAccountabilityLedger:
                 conn.execute("ALTER TABLE forex_prediction_ledger ADD COLUMN model_version TEXT DEFAULT 'v1-prod'")
             if "settlement_timestamp" not in cols:
                 conn.execute("ALTER TABLE forex_prediction_ledger ADD COLUMN settlement_timestamp TEXT")
+            if "asset_class" not in cols:
+                conn.execute("ALTER TABLE forex_prediction_ledger ADD COLUMN asset_class TEXT DEFAULT 'FOREX'")
+            if "is_legacy" not in cols:
+                conn.execute("ALTER TABLE forex_prediction_ledger ADD COLUMN is_legacy INTEGER DEFAULT 0")
 
             # Deduplicate any pre-existing duplicate rows before adding unique constraint
             try:
@@ -94,6 +99,22 @@ class PredictionAccountabilityLedger:
             except Exception as e:
                 logger.debug(f"Index migration notice: {e}")
 
+            # Non-destructive canonical migration for fixed historical ledger records (never deletes rows)
+            for old_sym, new_sym, ac in (
+                ("EUR/USD", "EURUSD", "FOREX"),
+                ("GBP/USD", "GBPUSD", "FOREX"),
+                ("XAU/USD", "XAUUSD", "METAL"),
+                ("XAG/USD", "XAGUSD", "METAL"),
+            ):
+                conn.execute(
+                    "UPDATE OR IGNORE forex_prediction_ledger SET symbol = ?, asset_class = ?, is_legacy = 0 WHERE symbol = ?",
+                    (new_sym, ac, old_sym),
+                )
+            distinct_syms = [r["symbol"] for r in conn.execute("SELECT DISTINCT symbol FROM forex_prediction_ledger").fetchall()]
+            for dsym in distinct_syms:
+                if not market_universe_registry.is_supported(dsym):
+                    conn.execute("UPDATE forex_prediction_ledger SET is_legacy = 1 WHERE symbol = ?", (dsym,))
+
             conn.commit()
 
     def record_prediction(
@@ -103,18 +124,17 @@ class PredictionAccountabilityLedger:
         model_version: Optional[str] = None,
     ) -> int:
         """
-        Logs a newly generated prediction.
-        Enforces strict idempotency: if a prediction already exists for this symbol,
-        timeframe, and prediction_timestamp, returns the existing record ID.
+        Logs a newly generated prediction strictly for an active supported instrument.
+        Enforces strict idempotency without permitting unsupported instruments into the ledger.
         """
-        norm_sym = normalize_forex_symbol(pred.symbol)
+        norm_sym = normalize_forex_symbol(pred.symbol, strict=True)
+        asset_class = get_asset_class(norm_sym)
         now_iso = datetime.now(timezone.utc).isoformat()
         resolved_version = model_version or (
             pred.metadata.get("model_version") if isinstance(pred.metadata, dict) else None
         ) or "v1-prod"
 
         with self._get_connection() as conn:
-            # Check for existing prediction for this candle
             cursor = conn.execute(
                 """
                 SELECT id FROM forex_prediction_ledger
@@ -132,9 +152,9 @@ class PredictionAccountabilityLedger:
                     symbol, timeframe, prediction_timestamp, horizon_timestamp,
                     current_price, predicted_direction, predicted_return,
                     predicted_target_price, quantile_10, quantile_90,
-                    is_settled, is_news_aware, model_version, created_at
+                    is_settled, is_news_aware, model_version, asset_class, is_legacy, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, ?)
                 """,
                 (
                     norm_sym,
@@ -149,6 +169,7 @@ class PredictionAccountabilityLedger:
                     pred.target_price_upper,
                     1 if pred.is_news_aware else 0,
                     resolved_version,
+                    asset_class,
                     now_iso,
                 ),
             )
@@ -196,9 +217,13 @@ class PredictionAccountabilityLedger:
 
             for row in pending_rows:
                 sym = row["symbol"]
+                norm_row_sym = normalize_forex_symbol(sym, strict=False)
                 hz_ts = row["horizon_timestamp"]
-                settled_candle = candle_map.get((sym, hz_ts)) or candle_map.get(
-                    (sym, self._normalize_utc_key(hz_ts))
+                settled_candle = (
+                    candle_map.get((norm_row_sym, hz_ts))
+                    or candle_map.get((norm_row_sym, self._normalize_utc_key(hz_ts)))
+                    or candle_map.get((sym, hz_ts))
+                    or candle_map.get((sym, self._normalize_utc_key(hz_ts)))
                 )
 
                 if settled_candle is not None:
@@ -207,9 +232,12 @@ class PredictionAccountabilityLedger:
                     realized_ret = (realized_price - curr_p) / (curr_p or 1.0)
 
                     tf = row["timeframe"]
+                    ac = get_asset_class(norm_row_sym)
                     tau = TIMEFRAME_DIRECTION_THRESHOLDS.get(tf, 0.00025)
-                    if "XAU" in sym.upper():
+                    if ac == "METAL" or "XAU" in sym.upper() or "XAG" in sym.upper():
                         tau = tau * 1.5
+                    elif ac == "EQUITY":
+                        tau = tau * 4.0
 
                     if realized_ret > tau:
                         realized_dir = "Bullish"
@@ -351,6 +379,8 @@ class PredictionAccountabilityLedger:
                 "is_news_aware": bool(r["is_news_aware"]),
                 "model_version": r["model_version"] if "model_version" in r.keys() and r["model_version"] else "v1-prod",
                 "settlement_timestamp": r["settlement_timestamp"] if "settlement_timestamp" in r.keys() else None,
+                "asset_class": (r["asset_class"] if "asset_class" in r.keys() and r["asset_class"] else get_asset_class(r["symbol"])),
+                "is_legacy": bool(r["is_legacy"]) if "is_legacy" in r.keys() else (not market_universe_registry.is_supported(r["symbol"])),
             }
             for r in rows
         ]

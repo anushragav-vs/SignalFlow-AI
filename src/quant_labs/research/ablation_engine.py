@@ -136,7 +136,12 @@ class FeatureGroupBuilder:
             return {"df": out, "cross_currency_available": False, "peers_used": []}
 
         norm_target = normalize_forex_symbol(target_symbol)
-        candidate_peers = [s for s in ("EUR/USD", "GBP/USD", "USD/JPY", "XAU/USD") if s != norm_target]
+        from src.market_universe.registry import market_universe_registry
+        target_ac = market_universe_registry.get_asset_class(norm_target) or "FOREX"
+        if target_ac == "EQUITY":
+            candidate_peers = [s for s in market_universe_registry.get_all_supported_symbols(asset_class="EQUITY") if s != norm_target][:4]
+        else:
+            candidate_peers = [s for s in ("EURUSD", "GBPUSD", "XAUUSD", "XAGUSD") if s != norm_target and market_universe_registry.is_supported(s)]
 
         peer_data: Dict[str, List[ForexCandle]] = {}
         if peer_candles:
@@ -181,7 +186,9 @@ class FeatureGroupBuilder:
         out_sorted["cross_usd_basket_ret_4"] = np.mean(r4_mat, axis=1)
         out_sorted["cross_dispersion_1"] = np.std(r1_mat, axis=1)
 
-        if "r1_EUR/USD" in out_sorted.columns and "r1_GBP/USD" in out_sorted.columns:
+        if "r1_EURUSD" in out_sorted.columns and "r1_GBPUSD" in out_sorted.columns:
+            out_sorted["cross_eur_gbp_ret_1"] = out_sorted["r1_EURUSD"] - out_sorted["r1_GBPUSD"]
+        elif "r1_EUR/USD" in out_sorted.columns and "r1_GBP/USD" in out_sorted.columns:
             out_sorted["cross_eur_gbp_ret_1"] = out_sorted["r1_EUR/USD"] - out_sorted["r1_GBP/USD"]
 
         # Restore exact alignment onto original DataFrame index

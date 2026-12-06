@@ -1,54 +1,47 @@
 """
-SignalFlow AI - Context-Aware Economic Relationship Engine
-Evaluates macroeconomic transmission channels to classify currency pair relevance into:
-- DIRECT: explicitly mentioned in the text.
-- INDIRECT: defensible economic transmission relationship (e.g., central bank policy, major economic print).
-- POTENTIAL: secondary spillover or uncertain correlation (e.g., gold safe haven, risk cross-spillover).
-Strictly enforces supported registry validation and transparent economic reasoning.
+SignalFlow AI - Context-Aware Economic Transmission Relationship Engine
+Maps detected macro entities and fixed non-stock/equity detections strictly onto
+active instruments in the centralized 24-instrument universe (XAUUSD, XAGUSD, EURUSD,
+GBPUSD + Top-20 US Equities).
 """
 
-import logging
-from typing import Dict, List, Set, Any, Optional
+from typing import Dict, List, Any, Set
 
-from src.ticker_detection.registry import instrument_registry, InstrumentRegistry
-from src.ticker_detection.models import AffectedInstrument, RelationshipType
+from src.ticker_detection.models import AffectedInstrument
+from src.ticker_detection.registry import InstrumentRegistry, instrument_registry
 
-logger = logging.getLogger(__name__)
-
-# Primary pairs for major currencies when high-impact central bank or macro event occurs
+# Direct / Indirect monetary policy transmission paths constrained strictly to the 4 fixed instruments
 PRIMARY_CURRENCY_PAIRS: Dict[str, List[str]] = {
-    "USD": ["EUR/USD", "GBP/USD", "USD/JPY"],
-    "EUR": ["EUR/USD", "EUR/GBP", "EUR/JPY"],
-    "GBP": ["GBP/USD", "EUR/GBP", "GBP/JPY"],
-    "JPY": ["USD/JPY", "EUR/JPY", "GBP/JPY"],
-    "AUD": ["AUD/USD", "AUD/JPY"],
-    "CAD": ["USD/CAD"],
-    "CHF": ["USD/CHF"],
-    "NZD": ["NZD/USD"],
-    "XAU": ["XAU/USD"],
+    "USD": ["EURUSD", "GBPUSD"],
+    "EUR": ["EURUSD"],
+    "GBP": ["GBPUSD"],
+    "XAU": ["XAUUSD"],
+    "XAG": ["XAGUSD"],
 }
 
-# Secondary / spillover pairs
 SECONDARY_CURRENCY_PAIRS: Dict[str, List[str]] = {
-    "USD": ["USD/CAD", "USD/CHF", "AUD/USD", "NZD/USD"],
-    "EUR": [],
-    "GBP": [],
-    "JPY": ["AUD/JPY"],
-    "AUD": [],
-    "CAD": [],
-    "CHF": [],
-    "NZD": [],
-    "XAU": [],
+    "USD": ["XAUUSD", "XAGUSD"],
+    "XAU": ["XAGUSD"],
+    "XAG": ["XAUUSD"],
+}
+
+MONETARY_POLICY_EVENTS: Set[str] = {
+    "interest_rate_decision",
+    "cpi_release",
+    "ppi_release",
+    "nfp_release",
+    "gdp_release",
+    "inflation_overview",
 }
 
 
 class EconomicRelationshipEngine:
     """
-    Classifies relationship types (DIRECT, INDIRECT, POTENTIAL) and generates
-    defensible economic justifications without implying guaranteed returns.
+    Applies structured relationship scoring (direct, indirect, potential) strictly
+    within the active MarketUniverseRegistry.
     """
 
-    def __init__(self, registry: Optional[InstrumentRegistry] = None):
+    def __init__(self, registry: InstrumentRegistry = None):
         self.registry = registry or instrument_registry
 
     def evaluate_relationships(
@@ -56,147 +49,131 @@ class EconomicRelationshipEngine:
         text: str,
         match_result: Dict[str, Any],
     ) -> List[AffectedInstrument]:
-        """
-        Takes deterministic match results and constructs validated AffectedInstrument records.
-        """
-        explicit_instruments = set(match_result.get("explicit_instruments", []))
-        detected_currencies = set(match_result.get("currencies", []))
-        central_banks = match_result.get("central_banks", [])
-        economic_events = set(match_result.get("economic_events", []))
+        explicit_instruments: List[str] = match_result.get("explicit_instruments", [])
+        currencies: List[str] = match_result.get("currencies", [])
+        central_banks: List[Dict[str, Any]] = match_result.get("central_banks", [])
+        economic_events: List[str] = match_result.get("economic_events", [])
 
-        affected: List[AffectedInstrument] = []
+        has_monetary_policy_event = any(ev in MONETARY_POLICY_EVENTS for ev in economic_events)
+
+        affected_list: List[AffectedInstrument] = []
         assigned_symbols: Set[str] = set()
 
-        # 1. DIRECT: Explicitly mentioned instruments
+        # 1. Explicit Instruments -> DIRECT (0.98)
         for sym in explicit_instruments:
             norm_sym = self.registry.normalize_symbol(sym)
-            if not norm_sym:
+            if not norm_sym or norm_sym in assigned_symbols:
+                continue
+            inst_def = self.registry.get_instrument(norm_sym)
+            if not inst_def:
                 continue
 
-            inst = self.registry.get_instrument(norm_sym)
-            inst_name = inst.name if inst else norm_sym
-            affected.append(
+            if inst_def.asset_class == "EQUITY":
+                reason = f"Explicitly referenced equity '{inst_def.name}' ({norm_sym}) in headline/body."
+            elif inst_def.asset_class == "METAL":
+                reason = f"Explicitly referenced precious metal '{norm_sym}' in headline/body."
+            else:
+                reason = f"Explicitly referenced forex pair '{norm_sym}' in headline/body."
+
+            affected_list.append(
                 AffectedInstrument(
                     symbol=norm_sym,
                     relationship="direct",
                     confidence=0.98,
-                    reason=f"{inst_name} is explicitly identified and referenced in the report.",
+                    reason=reason,
                     mentioned_explicitly=True,
                 )
             )
             assigned_symbols.add(norm_sym)
 
-        # 2. INDIRECT: Central bank and major macro indicators transmission
-        # If a central bank is detected, its primary currency drives clear indirect impact on primary pairs
-        has_monetary_policy_event = any(
-            ev in economic_events
-            for ev in ("interest_rate_decision", "cpi_release", "ppi_release", "nfp_release", "gdp_release", "inflation_overview")
-        )
-
+        # 2. Central Bank Monetary Policy Transmission -> INDIRECT / POTENTIAL
         for cb in central_banks:
-            cb_name = cb.get("name", "Central Bank")
-            cb_currency = cb.get("currency", "")
-            region = cb.get("region", "domestic")
+            cb_name = cb["name"]
+            cb_currency = cb["primary_currency"]
 
-            if not cb_currency or cb_currency not in PRIMARY_CURRENCY_PAIRS:
-                continue
-
-            for primary_sym in PRIMARY_CURRENCY_PAIRS[cb_currency]:
-                if primary_sym in assigned_symbols:
-                    continue  # Already direct
-                if not self.registry.is_supported(primary_sym):
+            for pair in PRIMARY_CURRENCY_PAIRS.get(cb_currency, []):
+                if pair in assigned_symbols or not self.registry.is_supported(pair):
                     continue
 
-                inst = self.registry.get_instrument(primary_sym)
-                base = inst.base_currency if inst else "Base"
-                quote = inst.quote_currency if inst else "Quote"
+                if has_monetary_policy_event:
+                    conf = 0.89
+                    reason = (
+                        f"{cb_name} monetary policy & macro rate expectations directly impact "
+                        f"{cb_currency} liquidity and bond yield differentials against {pair}."
+                    )
+                else:
+                    conf = 0.82
+                    reason = (
+                        f"Indirect institutional transmission from {cb_name} announcements to "
+                        f"primary {cb_currency} instrument {pair}."
+                    )
 
-                confidence = 0.89 if has_monetary_policy_event else 0.82
-                reason = (
-                    f"Actions and policy guidance from the {cb_name} directly alter {cb_currency} "
-                    f"yield expectations and capital flows relative to {quote if base == cb_currency else base}."
-                )
-
-                affected.append(
+                affected_list.append(
                     AffectedInstrument(
-                        symbol=primary_sym,
+                        symbol=pair,
                         relationship="indirect",
-                        confidence=confidence,
+                        confidence=conf,
                         reason=reason,
                         mentioned_explicitly=False,
                     )
                 )
-                assigned_symbols.add(primary_sym)
+                assigned_symbols.add(pair)
 
-            # Gold (XAU/USD) is potentially affected by USD central bank policy
-            if cb_currency == "USD" and "XAU/USD" not in assigned_symbols and self.registry.is_supported("XAU/USD"):
-                affected.append(
-                    AffectedInstrument(
-                        symbol="XAU/USD",
-                        relationship="potential",
-                        confidence=0.74,
-                        reason=(
-                            f"US monetary policy decisions influence real yields and the US Dollar, "
-                            f"which typically exhibit inverse transmission to spot gold valuations."
-                        ),
-                        mentioned_explicitly=False,
-                    )
-                )
-                assigned_symbols.add("XAU/USD")
-
-        # 3. Macroeconomic releases without explicit central bank mentions
-        # (e.g. "US CPI surged 3.8%" or "German GDP contracted")
-        if not central_banks and has_monetary_policy_event:
-            for curr in detected_currencies:
-                if curr in PRIMARY_CURRENCY_PAIRS:
-                    for primary_sym in PRIMARY_CURRENCY_PAIRS[curr]:
-                        if primary_sym in assigned_symbols:
-                            continue
-                        if not self.registry.is_supported(primary_sym):
-                            continue
-
-                        inst = self.registry.get_instrument(primary_sym)
-                        other = inst.quote_currency if inst.base_currency == curr else inst.base_currency
-
-                        affected.append(
+            # USD central bank policy -> Potential impact on Gold & Silver real yields
+            if cb_currency == "USD":
+                for metal_sym, metal_name in (("XAUUSD", "Gold"), ("XAGUSD", "Silver")):
+                    if metal_sym not in assigned_symbols and self.registry.is_supported(metal_sym):
+                        affected_list.append(
                             AffectedInstrument(
-                                symbol=primary_sym,
-                                relationship="indirect",
-                                confidence=0.84,
+                                symbol=metal_sym,
+                                relationship="potential",
+                                confidence=0.74,
                                 reason=(
-                                    f"Key macroeconomic indicators in {curr} impact interest rate differentials "
-                                    f"and valuation trends against {other}."
+                                    f"Potential impact: {cb_name} policy & USD real yields drive non-yielding "
+                                    f"precious metal valuation for {metal_name}."
                                 ),
                                 mentioned_explicitly=False,
                             )
                         )
-                        assigned_symbols.add(primary_sym)
+                        assigned_symbols.add(metal_sym)
 
-        # 4. POTENTIAL: Secondary pairs or commodity spillovers when strong driver exists
-        # Add secondary pairs with lower confidence and cautious explanation
-        for cb in central_banks:
-            cb_currency = cb.get("currency", "")
-            for sec_sym in SECONDARY_CURRENCY_PAIRS.get(cb_currency, []):
-                if sec_sym in assigned_symbols or not self.registry.is_supported(sec_sym):
-                    continue
-                inst = self.registry.get_instrument(sec_sym)
-                affected.append(
-                    AffectedInstrument(
-                        symbol=sec_sym,
-                        relationship="potential",
-                        confidence=0.68,
-                        reason=(
-                            f"Secondary currency transmission from {cb_currency} monetary developments "
-                            f"may influence {sec_sym}, but direct volatility depends on broader market liquidity."
-                        ),
-                        mentioned_explicitly=False,
+        # 3. Currency / Precious Metal Macro Mentions without Explicit Central Bank
+        for curr in currencies:
+            if not central_banks and (has_monetary_policy_event or curr in ("XAU", "XAG")):
+                for pair in PRIMARY_CURRENCY_PAIRS.get(curr, []):
+                    if pair in assigned_symbols or not self.registry.is_supported(pair):
+                        continue
+                    rel = "indirect"
+                    conf = 0.85 if curr in ("XAU", "XAG") else 0.84
+                    affected_list.append(
+                        AffectedInstrument(
+                            symbol=pair,
+                            relationship=rel,
+                            confidence=conf,
+                            reason=f"Macro/commodity driver associated with {curr} transmits to {pair}.",
+                            mentioned_explicitly=False,
+                        )
                     )
-                )
-                assigned_symbols.add(sec_sym)
+                    assigned_symbols.add(pair)
 
-        # Sort: DIRECT first, then INDIRECT, then POTENTIAL; then by confidence descending
+        # 4. Secondary / Cross-Metal Correlations -> POTENTIAL (0.68)
+        for curr in currencies:
+            for pair in SECONDARY_CURRENCY_PAIRS.get(curr, []):
+                if pair in assigned_symbols or not self.registry.is_supported(pair):
+                    continue
+                is_cb_driven = any(cb["primary_currency"] == curr for cb in central_banks)
+                if is_cb_driven or curr in ("XAU", "XAG"):
+                    affected_list.append(
+                        AffectedInstrument(
+                            symbol=pair,
+                            relationship="potential",
+                            confidence=0.68,
+                            reason=f"Potential secondary cross-asset correlation triggered by {curr} dynamics.",
+                            mentioned_explicitly=False,
+                        )
+                    )
+                    assigned_symbols.add(pair)
+
         relationship_order = {"direct": 0, "indirect": 1, "potential": 2}
-        affected.sort(key=lambda x: (relationship_order.get(x.relationship, 3), -x.confidence))
-
-        return affected
-
+        affected_list.sort(key=lambda x: (relationship_order.get(x.relationship, 99), -x.confidence, x.symbol))
+        return affected_list

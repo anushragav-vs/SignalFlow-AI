@@ -28,20 +28,23 @@ class TestBaseModelsAndNormalization:
     """Test standard normalization, validation rules, and asset classification."""
 
     def test_symbol_normalization(self):
-        assert normalize_forex_symbol("eurusd") == "EUR/USD"
-        assert normalize_forex_symbol("EURUSD=X") == "EUR/USD"
-        assert normalize_forex_symbol("gbp/usd") == "GBP/USD"
-        assert normalize_forex_symbol("USD_JPY") == "USD/JPY"
-        assert normalize_forex_symbol("GC=F") == "XAU/USD"
-        assert normalize_forex_symbol("XAUUSD") == "XAU/USD"
-        assert normalize_forex_symbol("GOLD") == "XAU/USD"
+        assert normalize_forex_symbol("eurusd") == "EURUSD"
+        assert normalize_forex_symbol("EURUSD=X") == "EURUSD"
+        assert normalize_forex_symbol("gbp/usd") == "GBPUSD"
+        assert normalize_forex_symbol("GC=F") == "XAUUSD"
+        assert normalize_forex_symbol("XAU/USD") == "XAUUSD"
+        assert normalize_forex_symbol("GOLD") == "XAUUSD"
+        assert normalize_forex_symbol("SI=F") == "XAGUSD"
+        assert normalize_forex_symbol("XAG/USD") == "XAGUSD"
+        assert normalize_forex_symbol("SILVER") == "XAGUSD"
 
     def test_asset_class_distinction(self):
-        assert get_asset_class("EUR/USD") == "forex"
-        assert get_asset_class("GBP/USD") == "forex"
-        assert get_asset_class("USD/JPY") == "forex"
-        assert get_asset_class("XAU/USD") == "commodity"
-        assert get_asset_class("GC=F") == "commodity"
+        assert get_asset_class("EUR/USD") == "FOREX"
+        assert get_asset_class("GBP/USD") == "FOREX"
+        assert get_asset_class("XAU/USD") == "METAL"
+        assert get_asset_class("GC=F") == "METAL"
+        assert get_asset_class("XAG/USD") == "METAL"
+        assert get_asset_class("SI=F") == "METAL"
 
     def test_candle_validation_success(self):
         candle = ForexCandle(
@@ -133,13 +136,13 @@ class TestTwelveDataProvider:
         provider = TwelveDataProvider(api_key="test_key")
         quote = provider.get_latest_quote("EUR/USD")
 
-        assert quote.symbol == "EUR/USD"
+        assert quote.symbol == "EURUSD"
         assert quote.price == 1.0875
         assert quote.bid == 1.0874
         assert quote.ask == 1.0876
         assert round(quote.spread, 5) == 0.0002
         assert quote.provider == "twelvedata"
-        assert quote.asset_class == "forex"
+        assert quote.asset_class == "FOREX"
 
     @patch("requests.Session.get")
     def test_get_historical_candles_success(self, mock_get):
@@ -207,10 +210,10 @@ class TestYahooForexProvider:
         provider = YahooForexProvider()
         quote = provider.get_latest_quote("GBP/USD")
 
-        assert quote.symbol == "GBP/USD"
+        assert quote.symbol == "GBPUSD"
         assert quote.price == 1.2985
         assert quote.provider == "yahoo"
-        assert quote.asset_class == "forex"
+        assert quote.asset_class == "FOREX"
 
     @patch("requests.Session.get")
     def test_xau_usd_commodity_mapping(self, mock_get):
@@ -232,9 +235,9 @@ class TestYahooForexProvider:
         provider = YahooForexProvider()
         quote = provider.get_latest_quote("XAU/USD")
 
-        assert quote.symbol == "XAU/USD"
+        assert quote.symbol == "XAUUSD"
         assert quote.price == 2748.50
-        assert quote.asset_class == "commodity"
+        assert quote.asset_class == "METAL"
 
 
 class TestForexCandleStore:
@@ -279,15 +282,17 @@ class TestForexDataManager:
         manager = ForexDataManager(store=store)
         instruments = manager.get_supported_instruments()
 
-        assert len(instruments) == len(ALL_SUPPORTED_INSTRUMENTS)
+        assert len(instruments) >= 4
         symbols = [item["symbol"] for item in instruments]
-        assert "EUR/USD" in symbols
-        assert "GBP/USD" in symbols
-        assert "XAU/USD" in symbols
+        assert "XAUUSD" in symbols
+        assert "XAGUSD" in symbols
+        assert "EURUSD" in symbols
+        assert "GBPUSD" in symbols
+        assert "USDJPY" not in symbols
 
-        # Verify XAU/USD is identified as commodity
-        xau = next(item for item in instruments if item["symbol"] == "XAU/USD")
-        assert xau["asset_class"] == "commodity"
+        # Verify XAUUSD and XAGUSD are identified as METAL / commodity
+        xau = next(item for item in instruments if item["symbol"] == "XAUUSD")
+        assert xau["asset_class"] == "METAL"
         assert xau["is_commodity"] is True
 
     def test_manager_failover_to_fallback(self):

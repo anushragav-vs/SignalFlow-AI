@@ -7,6 +7,7 @@ while strictly preserving the existing Python backend services and core logic.
 import os
 import json
 import logging
+from contextlib import asynccontextmanager
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
 
@@ -24,6 +25,11 @@ from src.rss_service import RSSIngestionService
 from src.review_service import ReviewService
 from src.benchmarking import run_benchmark_comparison
 from src.market_service import MarketTickerService
+from src.market_universe import (
+    DynamicStockRanker,
+    UniverseAutoRefresher,
+    market_universe_registry,
+)
 from src.ticker_detection import SmartTickerDetector, instrument_registry
 from src.market_impact import MarketImpactPredictor
 from src.alerts import AlertEngine
@@ -33,10 +39,20 @@ from src.quant_labs.service import QuantLabsService
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("signalflow-api")
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    universe_refresher.start()
+    try:
+        yield
+    finally:
+        universe_refresher.stop()
+
+
 app = FastAPI(
     title="SignalFlow AI REST API",
     description="Backend API for SignalFlow AI React Dashboard",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 # Enable CORS for local React development
@@ -50,6 +66,8 @@ app.add_middleware(
 
 # Initialize singletons preserving existing backend
 db = SignalFlowDatabase(config.sqlite_db_path)
+stock_ranker = DynamicStockRanker(registry=market_universe_registry, db_path=config.sqlite_db_path)
+universe_refresher = UniverseAutoRefresher(ranker=stock_ranker)
 decider = DeciderClient(server_url=config.decider_server_url, checkpoint=config.decider_checkpoint)
 classifier = ClassificationService(decider_client=decider, min_confidence=config.min_confidence_threshold)
 gemini = GeminiService(api_key=config.gemini_api_key, model_id=config.gemini_model_id)
@@ -66,8 +84,8 @@ pipeline = SignalFlowPipeline(
 )
 rss_service = RSSIngestionService(db=db)
 review_service = ReviewService(db=db)
-market_service = MarketTickerService()
 prediction_service = ForexPredictionService(database=db)
+market_service = MarketTickerService(candle_store=prediction_service.data_manager.store)
 quant_labs_service = QuantLabsService()
 
 
@@ -379,16 +397,40 @@ def delete_feed(feed_name: str = Path(...)) -> Dict[str, str]:
     return rss_service.get_feeds()
 
 
+@app.get("/api/universe")
+def get_active_market_universe(refresh: bool = Query(default=False)) -> Dict[str, Any]:
+    """
+    Single centralized API endpoint returning the active 24-instrument market universe
+    (XAUUSD, XAGUSD, EURUSD, GBPUSD + Dynamic Top-20 US Mega-Cap Equities),
+    including asset classes, market-cap rankings, provider source, and refresh status.
+    """
+    if refresh:
+        stock_ranker.refresh_universe(force=True)
+    elif market_universe_registry.get_refresh_status().stock_count == 0 and config.stock_universe_auto_refresh:
+        stock_ranker.try_refresh_if_due()
+    return market_universe_registry.get_universe_snapshot()
+
+
+@app.post("/api/universe/refresh")
+def refresh_active_market_universe() -> Dict[str, Any]:
+    """Triggers a dynamic top-20 US mega-cap stock ranking refresh."""
+    stock_ranker.refresh_universe(force=True)
+    return market_universe_registry.get_universe_snapshot()
+
+
 @app.get("/api/market/tickers")
 def get_market_tickers() -> List[Dict[str, Any]]:
-    """Returns live macro index and equity quotes for the top ticker ribbon."""
+    """Returns live quotes strictly for active MarketUniverseRegistry instruments."""
     return market_service.get_top_market_tickers()
 
 
 @app.get("/api/market/quote/{symbol:path}")
 def get_market_quote_detail(symbol: str = Path(...)) -> Dict[str, Any]:
-    """Returns live stock quote, sparkline, and correlated news signals from SQLite."""
-    quote = market_service.fetch_live_quote(symbol)
+    """Returns quote and correlated signals strictly for an active supported instrument."""
+    try:
+        quote = market_service.fetch_live_quote(symbol)
+    except ValueError as err:
+        raise HTTPException(status_code=404, detail=str(err))
     disp = quote.get("display_symbol", symbol)
     name = quote.get("name", symbol)
 
@@ -465,6 +507,18 @@ def get_config() -> Dict[str, Any]:
         "decider_server_url": config.decider_server_url,
         "sqlite_db_path": config.sqlite_db_path,
         "masked_api_key": config.get_masked_api_key(),
+        "masked_twelve_data_key": config.get_masked_twelve_data_key(),
+        "stock_universe": {
+            "provider": config.stock_universe_provider,
+            "masked_api_key": config.get_masked_stock_universe_key(),
+            "auto_refresh": config.stock_universe_auto_refresh,
+            "scheduler_running": universe_refresher.is_running(),
+            "refresh_interval_sec": config.stock_universe_refresh_interval_sec,
+            "cache_ttl_sec": config.stock_universe_cache_ttl_sec,
+            "max_stocks": config.stock_universe_max_stocks,
+            "eligibility_rules": stock_ranker.get_eligibility_rules(),
+            "status": market_universe_registry.get_refresh_status().model_dump(),
+        },
         "policy_engine": classifier.policy_adapter.active_backend_info(),
         "disclaimer": FINANCIAL_DISCLAIMER,
         "tags": config.project_tags,
@@ -491,19 +545,24 @@ def update_config(req: UpdateConfigRequest) -> Dict[str, Any]:
 # -----------------------------------------------------------------------------
 @app.get("/api/intelligence/tickers")
 def get_intelligence_tickers() -> Dict[str, Any]:
-    """Returns supported forex instruments and aggregation of detected mentions across recent signals."""
+    """Returns active centralized universe instruments and mention aggregations across recent signals."""
     supported = []
-    for sym in instrument_registry.get_all_supported_symbols():
-        inst = instrument_registry.get_instrument(sym)
-        if inst:
-            supported.append({
-                "symbol": inst.symbol,
-                "name": inst.name,
-                "base_currency": inst.base_currency,
-                "quote_currency": inst.quote_currency,
-                "category": inst.category,
-                "aliases": inst.aliases,
-            })
+    for u_inst in market_universe_registry.get_all_instruments():
+        supported.append({
+            "symbol": u_inst.symbol,
+            "display_name": u_inst.display_name,
+            "name": u_inst.display_name,
+            "asset_class": u_inst.asset_class,
+            "exchange": u_inst.exchange,
+            "base_currency": u_inst.base_currency,
+            "quote_currency": u_inst.quote_currency,
+            "company_name": u_inst.company_name,
+            "market_cap": u_inst.market_cap,
+            "rank": u_inst.rank,
+            "is_fixed": u_inst.is_fixed,
+            "category": u_inst.category,
+            "aliases": u_inst.aliases,
+        })
 
     raw_signals = db.get_recent_signals(limit=150)
     formatted = [format_signal_record(s) for s in raw_signals]
@@ -514,9 +573,16 @@ def get_intelligence_tickers() -> Dict[str, Any]:
         sym = s_item["symbol"]
         instruments_summary[sym] = {
             "symbol": sym,
+            "display_name": s_item["display_name"],
             "name": s_item["name"],
+            "asset_class": s_item["asset_class"],
+            "exchange": s_item["exchange"],
             "base_currency": s_item["base_currency"],
             "quote_currency": s_item["quote_currency"],
+            "company_name": s_item["company_name"],
+            "market_cap": s_item["market_cap"],
+            "rank": s_item["rank"],
+            "is_fixed": s_item["is_fixed"],
             "total_mentions": 0,
             "direct_count": 0,
             "indirect_count": 0,
@@ -575,6 +641,7 @@ def get_intelligence_tickers() -> Dict[str, Any]:
         "supported_universe": supported,
         "instruments_summary": summary_list,
         "total_supported": len(supported),
+        "universe_status": market_universe_registry.get_refresh_status().model_dump(),
     }
 
 
@@ -764,16 +831,11 @@ def get_intelligence_instrument_detail(symbol: str = Path(...)) -> Dict[str, Any
         sentiment_score = int(50 + ((bull - bear) / total) * 50)
         sentiment_score = max(5, min(95, sentiment_score))
 
-    # Central bank mapping based on currencies
+    # Central bank mapping based on active fixed currencies
     cb_map = {
         "USD": "Federal Reserve (Fed)",
         "EUR": "European Central Bank (ECB)",
         "GBP": "Bank of England (BoE)",
-        "JPY": "Bank of Japan (BoJ)",
-        "AUD": "Reserve Bank of Australia (RBA)",
-        "CAD": "Bank of Canada (BoC)",
-        "CHF": "Swiss National Bank (SNB)",
-        "NZD": "Reserve Bank of New Zealand (RBNZ)",
     }
     related_cbs = []
     base_curr = inst.base_currency if inst else ""
@@ -783,7 +845,7 @@ def get_intelligence_instrument_detail(symbol: str = Path(...)) -> Dict[str, Any
     if quote_curr in cb_map and cb_map[quote_curr] not in related_cbs:
         related_cbs.append(cb_map[quote_curr])
 
-    # Fetch live quote with graceful fallback
+    # Fetch live quote cleanly without inventing synthetic prices
     live_quote = market_service.fetch_live_quote(norm_symbol)
 
     # Historical reaction context
@@ -796,9 +858,14 @@ def get_intelligence_instrument_detail(symbol: str = Path(...)) -> Dict[str, Any
     return {
         "symbol": norm_symbol,
         "name": inst.name if inst else norm_symbol,
+        "asset_class": inst.asset_class if inst else "FOREX",
+        "exchange": inst.exchange if inst else "FX",
+        "company_name": inst.company_name if inst else None,
+        "market_cap": inst.market_cap if inst else None,
+        "rank": inst.rank if inst else None,
         "base_currency": base_curr,
         "quote_currency": quote_curr,
-        "category": inst.category if inst else "major",
+        "category": inst.category if inst else "forex",
         "aliases": inst.aliases if inst else [],
         "total_correlated_signals": total,
         "direct_count": relationship_counts.get("direct", 0),
@@ -843,14 +910,17 @@ def get_intelligence_alerts(
 
 @app.post("/api/intelligence/alerts/rules")
 def create_or_update_alert_rule(req: CreateAlertRuleRequest) -> Dict[str, Any]:
-    """Creates a new user alert condition."""
-    rule_id = db.save_alert_rule(
-        name=req.name,
-        condition_type=req.condition_type,
-        target_value=req.target_value,
-        min_confidence=req.min_confidence,
-        enabled=req.enabled,
-    )
+    """Creates a new user alert condition restricted strictly to active universe instruments."""
+    try:
+        rule_id = db.save_alert_rule(
+            name=req.name,
+            condition_type=req.condition_type,
+            target_value=req.target_value,
+            min_confidence=req.min_confidence,
+            enabled=req.enabled,
+        )
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
     return {
         "status": "success",
         "rule_id": rule_id,
@@ -935,10 +1005,7 @@ def get_intelligence_statistics() -> Dict[str, Any]:
 # -----------------------------------------------------------------------------
 @app.get("/api/prediction/pairs")
 def get_prediction_pairs() -> List[Dict[str, Any]]:
-    """
-    Returns supported forex currency pairs and precious metals (XAU/USD)
-    with live quotes, 24h variation, pip sizes, and asset classification.
-    """
+    """Returns active centralized universe instruments (XAUUSD, XAGUSD, EURUSD, GBPUSD + Top-20 US Equities)."""
     try:
         return prediction_service.get_supported_instruments()
     except Exception as e:
@@ -948,16 +1015,15 @@ def get_prediction_pairs() -> List[Dict[str, Any]]:
 
 @app.get("/api/prediction/forecast/{symbol:path}")
 def get_forex_forecast(
-    symbol: str = Path(..., description="Forex pair (e.g. EUR/USD, GBP/USD, XAU/USD)"),
+    symbol: str = Path(..., description="Active instrument symbol (e.g. XAUUSD, EURUSD, AAPL)"),
     timeframe: str = Query("15m", description="Timeframe: 15m, 1h, 4h, 1D, 1W"),
 ) -> Dict[str, Any]:
-    """
-    Executes real-time inference using timeframe-specific models.
-    Returns expected return, numerical target settlement price,
-    quantile uncertainty intervals (q10, q50, q90), and model ablation metrics.
-    """
+    """Executes real-time inference strictly for supported active universe instruments."""
     try:
         return prediction_service.get_live_forecast(symbol=symbol, timeframe=timeframe)
+    except ValueError as e:
+        status_code = 404 if "Unsupported instrument" in str(e) else 422
+        raise HTTPException(status_code=status_code, detail=str(e))
     except Exception as e:
         logger.error(f"Error generating forecast for {symbol} ({timeframe}): {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -965,15 +1031,15 @@ def get_forex_forecast(
 
 @app.get("/api/prediction/candles/{symbol:path}")
 def get_forex_candles(
-    symbol: str = Path(..., description="Forex pair or metal symbol"),
+    symbol: str = Path(..., description="Active instrument symbol"),
     timeframe: str = Query("15m", description="Timeframe: 15m, 1h, 4h, 1D, 1W"),
     count: int = Query(100, ge=10, le=500, description="Number of candles"),
 ) -> List[Dict[str, Any]]:
-    """
-    Returns historical OHLCV candles formatted for chart display.
-    """
+    """Returns historical OHLCV candles strictly for supported instruments."""
     try:
         return prediction_service.get_candles(symbol=symbol, timeframe=timeframe, count=count)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         logger.error(f"Error fetching candles for {symbol}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -981,15 +1047,14 @@ def get_forex_candles(
 
 @app.get("/api/prediction/ablation/{symbol:path}")
 def get_ablation_analytics(
-    symbol: str = Path(..., description="Forex pair symbol"),
+    symbol: str = Path(..., description="Active instrument symbol"),
     timeframe: str = Query("15m", description="Timeframe: 15m, 1h, 4h, 1D, 1W"),
 ) -> Dict[str, Any]:
-    """
-    Executes walk-forward backtest comparing News-Aware model vs Market-Only model.
-    Returns comparative directional accuracy, MAE reduction, and alpha lift.
-    """
+    """Executes walk-forward backtest strictly for supported instruments."""
     try:
         return prediction_service.get_ablation_analytics(symbol=symbol, timeframe=timeframe)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         logger.error(f"Error computing ablation analytics for {symbol}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -1013,7 +1078,7 @@ def get_prediction_performance(
 # Quant Labs Suite Endpoints (Research, Performance, Validation)
 # -----------------------------------------------------------------------------
 class RunExperimentRequest(BaseModel):
-    symbol: str = Field(default="EUR/USD")
+    symbol: str = Field(default="EURUSD")
     timeframe: str = Field(default="15m")
     experiment_mode: str = Field(default="both", pattern="^(comparison|ablation|both)$")
     ablation_model: str = Field(default="lightgbm")
@@ -1041,12 +1106,15 @@ def get_quant_research_experiments(
 
 @app.post("/api/quant/research/experiments")
 def post_quant_research_experiment(req: RunExperimentRequest) -> Dict[str, Any]:
-    return quant_labs_service.run_research_experiment(
-        symbol=req.symbol,
-        timeframe=req.timeframe,
-        experiment_mode=req.experiment_mode,
-        ablation_model=req.ablation_model,
-    )
+    try:
+        return quant_labs_service.run_research_experiment(
+            symbol=req.symbol,
+            timeframe=req.timeframe,
+            experiment_mode=req.experiment_mode,
+            ablation_model=req.ablation_model,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @app.get("/api/quant/research/models")
@@ -1056,18 +1124,24 @@ def get_quant_research_models() -> Dict[str, Any]:
 
 @app.get("/api/quant/research/comparisons")
 def get_quant_research_comparisons(
-    symbol: str = Query("EUR/USD"),
+    symbol: str = Query("EURUSD"),
     timeframe: str = Query("15m"),
 ) -> Dict[str, Any]:
-    return quant_labs_service.get_model_comparisons(symbol=symbol, timeframe=timeframe)
+    try:
+        return quant_labs_service.get_model_comparisons(symbol=symbol, timeframe=timeframe)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @app.get("/api/quant/research/ablation")
 def get_quant_research_ablation(
-    symbol: str = Query("EUR/USD"),
+    symbol: str = Query("EURUSD"),
     timeframe: str = Query("15m"),
 ) -> Dict[str, Any]:
-    return quant_labs_service.get_ablation_results(symbol=symbol, timeframe=timeframe)
+    try:
+        return quant_labs_service.get_ablation_results(symbol=symbol, timeframe=timeframe)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @app.get("/api/quant/performance/summary")
@@ -1100,53 +1174,68 @@ def post_quant_performance_benchmark(req: RunPerfBenchmarkRequest = RunPerfBench
 
 @app.get("/api/quant/validation/summary")
 def get_quant_validation_summary(
-    symbol: str = Query("EUR/USD"),
+    symbol: str = Query("EURUSD"),
     timeframe: str = Query("15m"),
 ) -> Dict[str, Any]:
-    return quant_labs_service.get_validation_summary(symbol=symbol, timeframe=timeframe)
+    try:
+        return quant_labs_service.get_validation_summary(symbol=symbol, timeframe=timeframe)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @app.get("/api/quant/validation/data-quality")
 def get_quant_validation_data_quality(
-    symbol: str = Query("EUR/USD"),
+    symbol: str = Query("EURUSD"),
     timeframe: str = Query("15m"),
 ) -> Dict[str, Any]:
-    return quant_labs_service.get_data_quality(symbol=symbol, timeframe=timeframe)
+    try:
+        return quant_labs_service.get_data_quality(symbol=symbol, timeframe=timeframe)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @app.get("/api/quant/validation/leakage")
 def get_quant_validation_leakage(
-    symbol: str = Query("EUR/USD"),
+    symbol: str = Query("EURUSD"),
     timeframe: str = Query("15m"),
 ) -> Dict[str, Any]:
-    return quant_labs_service.get_leakage_audit(symbol=symbol, timeframe=timeframe)
+    try:
+        return quant_labs_service.get_leakage_audit(symbol=symbol, timeframe=timeframe)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @app.get("/api/quant/validation/backtests")
 def get_quant_validation_backtests(
-    symbol: str = Query("EUR/USD"),
+    symbol: str = Query("EURUSD"),
     timeframe: str = Query("15m"),
     spread_pips: Optional[float] = Query(None, ge=0.0),
     slippage_pips: Optional[float] = Query(None, ge=0.0),
     commission_bps: Optional[float] = Query(None, ge=0.0),
     swap_daily_bps: Optional[float] = Query(None, ge=0.0),
 ) -> Dict[str, Any]:
-    return quant_labs_service.get_validation_backtest_with_costs(
-        symbol=symbol,
-        timeframe=timeframe,
-        spread_pips=spread_pips,
-        slippage_pips=slippage_pips,
-        commission_bps=commission_bps,
-        swap_daily_bps=swap_daily_bps,
-    )
+    try:
+        return quant_labs_service.get_validation_backtest_with_costs(
+            symbol=symbol,
+            timeframe=timeframe,
+            spread_pips=spread_pips,
+            slippage_pips=slippage_pips,
+            commission_bps=commission_bps,
+            swap_daily_bps=swap_daily_bps,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @app.get("/api/quant/validation/drift")
 def get_quant_validation_drift(
-    symbol: str = Query("EUR/USD"),
+    symbol: str = Query("EURUSD"),
     timeframe: str = Query("15m"),
 ) -> Dict[str, Any]:
-    return quant_labs_service.get_drift_status(symbol=symbol, timeframe=timeframe)
+    try:
+        return quant_labs_service.get_drift_status(symbol=symbol, timeframe=timeframe)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @app.get("/api/quant/validation/prediction-audit")

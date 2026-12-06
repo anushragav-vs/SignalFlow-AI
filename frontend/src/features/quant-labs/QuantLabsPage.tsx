@@ -7,6 +7,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { api } from '../../lib/api-client';
+import { FIXED_NON_STOCK_INSTRUMENTS } from '../../lib/universe';
 import type {
   PredictionTimeframe,
   QuantAblationResponse,
@@ -14,6 +15,7 @@ import type {
   QuantExperimentRecord,
   QuantPerformanceSummaryResponse,
   QuantValidationSummaryResponse,
+  UniverseInstrument,
 } from '../../types';
 import { ResearchLabView } from './ResearchLabView';
 import { PerformanceLabView } from './PerformanceLabView';
@@ -21,12 +23,12 @@ import { ValidationLabView } from './ValidationLabView';
 
 export type QuantLabTab = 'research' | 'performance' | 'validation';
 
-const QUANT_SYMBOLS = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CAD', 'USD/CHF', 'NZD/USD', 'XAU/USD'];
 const QUANT_TIMEFRAMES: PredictionTimeframe[] = ['15m', '1h', '4h', '1D', '1W'];
 
 export const QuantLabsPage: React.FC = () => {
   const [activeLab, setActiveLab] = useState<QuantLabTab>('research');
-  const [symbol, setSymbol] = useState<string>('EUR/USD');
+  const [universeInstruments, setUniverseInstruments] = useState<UniverseInstrument[]>(FIXED_NON_STOCK_INSTRUMENTS);
+  const [symbol, setSymbol] = useState<string>('EURUSD');
   const [timeframe, setTimeframe] = useState<PredictionTimeframe>('15m');
 
   const [comparisons, setComparisons] = useState<QuantComparisonsResponse | null>(null);
@@ -71,6 +73,22 @@ export const QuantLabsPage: React.FC = () => {
       setIsLoading(false);
     }
   }, [symbol, timeframe]);
+
+  useEffect(() => {
+    let mounted = true;
+    api.getUniverse()
+      .then((res) => {
+        if (mounted && res?.supported_instruments?.length > 0) {
+          setUniverseInstruments(res.supported_instruments);
+        }
+      })
+      .catch(() => {
+        // Retain fixed non-stock metadata if universe API unavailable
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     loadLabData();
@@ -173,8 +191,10 @@ export const QuantLabsPage: React.FC = () => {
             onChange={(e) => setSymbol(e.target.value)}
             className="px-3 py-1.5 rounded-lg bg-[#0d1627] border border-[#16233b] hover:border-slate-600 text-xs font-mono text-white focus:outline-none focus:border-cyan-500 cursor-pointer transition-colors duration-150"
           >
-            {QUANT_SYMBOLS.map((sym) => (
-              <option key={sym} value={sym}>{sym}</option>
+            {universeInstruments.map((inst) => (
+              <option key={inst.symbol} value={inst.symbol}>
+                {inst.symbol} — {inst.company_name || inst.display_name} ({inst.asset_class})
+              </option>
             ))}
           </select>
 

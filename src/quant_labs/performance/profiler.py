@@ -82,7 +82,7 @@ def collect_system_environment() -> Dict[str, Any]:
     }
 
 
-def generate_benchmark_candles(count: int = 120, symbol: str = "EUR/USD") -> List[ForexCandle]:
+def generate_benchmark_candles(count: int = 120, symbol: str = "EURUSD") -> List[ForexCandle]:
     """Generates deterministic OHLC workload candles strictly for offline compute benchmarking."""
     start = datetime(2026, 11, 1, 0, 0, tzinfo=timezone.utc)
     rng = np.random.default_rng(42)
@@ -120,7 +120,7 @@ def generate_benchmark_signals(count: int = 50) -> List[Dict[str, Any]]:
         {
             "id": i + 1,
             "timestamp": (start + timedelta(minutes=30 * i)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "headline": f"EUR/USD macro release Federal Reserve ECB #{i}",
+            "headline": f"EURUSD macro release Federal Reserve ECB #{i}",
             "decider_sentiment": "Bullish" if i % 2 == 0 else "Bearish",
             "decider_confidence": 0.85,
             "impact_score": 70.0,
@@ -171,8 +171,8 @@ class PerformanceProfiler:
         store.save_candles(candles)
 
         def _stage_db():
-            c_rows = store.get_candles("EUR/USD", "15m", limit=candle_count)
-            _ = ledger.get_recent_predictions(symbol="EUR/USD", limit=20)
+            c_rows = store.get_candles("EURUSD", "15m", limit=candle_count)
+            _ = ledger.get_recent_predictions(symbol="EURUSD", limit=20)
             return c_rows
 
         # Stage 2: Data normalization
@@ -187,14 +187,14 @@ class PerformanceProfiler:
         def _stage_features():
             return pipe.prepare_training_dataset(
                 candles=candles,
-                symbol="EUR/USD",
+                symbol="EURUSD",
                 timeframe="15m",
                 raw_signals=signals,
             )
 
         # Fit lightweight model once outside inference timing loop
         train_data = _stage_features()
-        model = build_research_model("lightgbm", "EUR/USD", "15m", n_estimators=30)
+        model = build_research_model("lightgbm", "EURUSD", "15m", n_estimators=30)
         model.fit(train_data["X_full"], train_data["y_return"], train_data["y_direction"])
         x_probe = train_data["X_full"][-1:]
         curr_p = float(candles[-1].close)
@@ -202,28 +202,28 @@ class PerformanceProfiler:
 
         # Stage 4: Model inference
         def _stage_inference():
-            return model.predict(x_probe, curr_p, ts_probe, "EUR/USD", "15m")
+            return model.predict(x_probe, curr_p, ts_probe, "EURUSD", "15m")
 
         # Stage 5: Prediction generation (live row transform + inference)
         def _stage_pred_gen():
             row = pipe.prepare_live_inference_row(
                 candles=candles,
-                symbol="EUR/USD",
+                symbol="EURUSD",
                 timeframe="15m",
                 raw_signals=signals,
             )
-            return model.predict(row["x_full"], row["current_price"], row["timestamp"], "EUR/USD", "15m")
+            return model.predict(row["x_full"], row["current_price"], row["timestamp"], "EURUSD", "15m")
 
         # Stage 6: End-to-end internal pass (DB read -> normalize -> live row -> predict)
         def _stage_e2e():
-            c_seq = store.get_candles("EUR/USD", "15m", limit=candle_count)
+            c_seq = store.get_candles("EURUSD", "15m", limit=candle_count)
             row = pipe.prepare_live_inference_row(
                 candles=c_seq,
-                symbol="EUR/USD",
+                symbol="EURUSD",
                 timeframe="15m",
                 raw_signals=signals,
             )
-            return model.predict(row["x_full"], row["current_price"], row["timestamp"], "EUR/USD", "15m")
+            return model.predict(row["x_full"], row["current_price"], row["timestamp"], "EURUSD", "15m")
 
         stages = {
             "market_data_cache_retrieval": compute_latency_stats(self._time_iterations(_stage_db, iterations)),
@@ -261,7 +261,7 @@ class PerformanceProfiler:
         # Measure model load time if disk checkpoint exists, otherwise fit+instantiate probe
         registry = ModelRegistry()
         t_load_start = time.perf_counter()
-        existing_model = registry.get_model("EUR/USD", "15m", is_news_aware=True)
+        existing_model = registry.get_model("EURUSD", "15m", is_news_aware=True)
         model_load_ms = round((time.perf_counter() - t_load_start) * 1000.0, 3)
 
         # Isolated tracemalloc + cProfile trace over feature engineering + inference
@@ -269,16 +269,16 @@ class PerformanceProfiler:
         profiler = cProfile.Profile()
         profiler.enable()
 
-        data = pipe.prepare_training_dataset(candles, "EUR/USD", "15m", signals)
+        data = pipe.prepare_training_dataset(candles, "EURUSD", "15m", signals)
         if existing_model is None:
-            probe_model = build_research_model("lightgbm", "EUR/USD", "15m", n_estimators=30)
+            probe_model = build_research_model("lightgbm", "EURUSD", "15m", n_estimators=30)
             probe_model.fit(data["X_full"], data["y_return"], data["y_direction"])
             t_inf0 = time.perf_counter()
-            _ = probe_model.predict(data["X_full"][-1:], candles[-1].close, candles[-1].timestamp, "EUR/USD", "15m")
+            _ = probe_model.predict(data["X_full"][-1:], candles[-1].close, candles[-1].timestamp, "EURUSD", "15m")
             inference_ms = round((time.perf_counter() - t_inf0) * 1000.0, 3)
         else:
             t_inf0 = time.perf_counter()
-            _ = existing_model.predict(data["X_full"][-1:], candles[-1].close, candles[-1].timestamp, "EUR/USD", "15m")
+            _ = existing_model.predict(data["X_full"][-1:], candles[-1].close, candles[-1].timestamp, "EURUSD", "15m")
             inference_ms = round((time.perf_counter() - t_inf0) * 1000.0, 3)
 
         profiler.disable()

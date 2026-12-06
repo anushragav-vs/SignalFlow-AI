@@ -60,10 +60,10 @@ export const HistoricalPredictionsLedger: React.FC<HistoricalPredictionsLedgerPr
 
   const formatPrice = (val: number | null | undefined, symbol: string) => {
     if (val === null || val === undefined) return '—';
-    const isGold = symbol.toUpperCase().includes('XAU');
-    const isJpy = symbol.toUpperCase().includes('JPY');
-    const decimals = isGold ? 2 : isJpy ? 3 : 5;
-    return val.toFixed(decimals);
+    const up = symbol.toUpperCase();
+    if (up.includes('XAU') || up.includes('XAG')) return val.toFixed(2);
+    if (up === 'EURUSD' || up === 'GBPUSD' || up === 'EUR/USD' || up === 'GBP/USD') return val.toFixed(5);
+    return up.includes('JPY') ? val.toFixed(3) : val.toFixed(2);
   };
 
   const formatReturn = (val: number | null | undefined) => {
