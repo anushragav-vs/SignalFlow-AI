@@ -3,12 +3,17 @@ import {
   FlaskConical,
   Gauge,
   ShieldCheck,
+  TrendingUp,
   RefreshCw,
   AlertCircle,
 } from 'lucide-react';
 import { api } from '../../lib/api-client';
 import { FIXED_NON_STOCK_INSTRUMENTS } from '../../lib/universe';
 import type {
+  EventBenchmarkMethodology,
+  EventStudyEventsResponse,
+  EventStudyOverviewResponse,
+  EventWindow,
   PredictionTimeframe,
   QuantAblationResponse,
   QuantComparisonsResponse,
@@ -20,8 +25,9 @@ import type {
 import { ResearchLabView } from './ResearchLabView';
 import { PerformanceLabView } from './PerformanceLabView';
 import { ValidationLabView } from './ValidationLabView';
+import { EventStudyLabView } from './EventStudyLabView';
 
-export type QuantLabTab = 'research' | 'performance' | 'validation';
+export type QuantLabTab = 'research' | 'performance' | 'validation' | 'event-study';
 
 const QUANT_TIMEFRAMES: PredictionTimeframe[] = ['15m', '1h', '4h', '1D', '1W'];
 
@@ -48,6 +54,19 @@ export const QuantLabsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [researchNotice, setResearchNotice] = useState<string | null>(null);
   const [perfNotice, setPerfNotice] = useState<string | null>(null);
+
+  // Historical Event Study state
+  const [esSymbol, setEsSymbol] = useState<string>('ALL');
+  const [esSentiment, setEsSentiment] = useState<string>('ALL');
+  const [esWindow, setEsWindow] = useState<EventWindow>('1h');
+  const [esStartDate, setEsStartDate] = useState<string>('');
+  const [esEndDate, setEsEndDate] = useState<string>('');
+  const [esMethodology, setEsMethodology] = useState<EventBenchmarkMethodology>('category_benchmark');
+  const [esOverview, setEsOverview] = useState<EventStudyOverviewResponse | null>(null);
+  const [esEvents, setEsEvents] = useState<EventStudyEventsResponse | null>(null);
+  const [isLoadingEs, setIsLoadingEs] = useState<boolean>(false);
+  const [isRunningEs, setIsRunningEs] = useState<boolean>(false);
+  const [esNotice, setEsNotice] = useState<string | null>(null);
 
   const loadLabData = useCallback(async () => {
     setIsLoading(true);
@@ -93,6 +112,75 @@ export const QuantLabsPage: React.FC = () => {
   useEffect(() => {
     loadLabData();
   }, [loadLabData]);
+
+  const loadEventStudyData = useCallback(async () => {
+    setIsLoadingEs(true);
+    try {
+      const filterParams = {
+        symbol: esSymbol,
+        sentiment: esSentiment,
+        window: esWindow,
+        start_date: esStartDate || undefined,
+        end_date: esEndDate || undefined,
+      };
+      const [ov, evRes] = await Promise.all([
+        api.getEventStudyOverview(filterParams),
+        api.getEventStudyEvents({ ...filterParams, limit: 300 }),
+      ]);
+      setEsOverview(ov);
+      setEsEvents(evRes);
+    } catch (err: any) {
+      setEsNotice(err?.message || 'Failed to load Historical Event Study data.');
+    } finally {
+      setIsLoadingEs(false);
+    }
+  }, [esSymbol, esSentiment, esWindow, esStartDate, esEndDate]);
+
+  useEffect(() => {
+    if (activeLab === 'event-study') {
+      loadEventStudyData();
+    }
+  }, [activeLab, loadEventStudyData]);
+
+  const handleRunEventStudy = async () => {
+    setIsRunningEs(true);
+    setEsNotice(null);
+    try {
+      const launchRes = await api.runEventStudy({
+        symbols: esSymbol !== 'ALL' ? [esSymbol] : undefined,
+        benchmark_methodology: esMethodology,
+        deduplicate_events: true,
+        include_inferred_tickers: true,
+        async_mode: true,
+      });
+
+      const runId = launchRes?.run_id;
+      if (launchRes?.status === 'completed' || !runId) {
+        await loadEventStudyData();
+        return;
+      }
+
+      setEsNotice(`Event study ${runId} queued in background...`);
+      for (let attempt = 0; attempt < 25; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        const st = await api.getEventStudyRunStatus(runId);
+        if (st.status === 'completed') {
+          setEsNotice(`Completed event study run ${runId}.`);
+          await loadEventStudyData();
+          return;
+        }
+        if (st.status === 'failed') {
+          setEsNotice(st.error_message || `Event study ${runId} failed.`);
+          return;
+        }
+      }
+      setEsNotice(`Event study ${runId} still running in background; click Reload shortly.`);
+    } catch (err: any) {
+      setEsNotice(err?.message || 'Failed to execute Event Study.');
+    } finally {
+      setIsRunningEs(false);
+    }
+  };
 
   const handleRunResearchExperiment = async () => {
     setIsRunningResearch(true);
@@ -164,6 +252,7 @@ export const QuantLabsPage: React.FC = () => {
     { id: 'research', label: 'Research Lab', icon: FlaskConical, badge: 'Models & Ablation' },
     { id: 'performance', label: 'Performance Lab', icon: Gauge, badge: 'Latency & Profiling' },
     { id: 'validation', label: 'Validation Lab', icon: ShieldCheck, badge: validationSummary?.overall_status || 'Audit' },
+    { id: 'event-study', label: 'Historical Event Study', icon: TrendingUp, badge: esOverview?.has_run ? `${esOverview.overall_summary?.independent_events ?? 0} Events` : 'CAR & Signals' },
   ];
 
   return (
@@ -225,8 +314,8 @@ export const QuantLabsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Sub-navigation across the 3 Labs */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      {/* Sub-navigation across the Labs */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {labs.map((lab) => {
           const Icon = lab.icon;
           const isActive = activeLab === lab.id;
@@ -302,6 +391,31 @@ export const QuantLabsPage: React.FC = () => {
           onSimulateCosts={handleSimulateCosts}
           costResultOverride={costResultOverride}
           isSimulatingCost={isSimulatingCost}
+        />
+      )}
+
+      {activeLab === 'event-study' && (
+        <EventStudyLabView
+          universeInstruments={universeInstruments}
+          overview={esOverview}
+          eventsResponse={esEvents}
+          selectedSymbol={esSymbol}
+          selectedSentiment={esSentiment}
+          selectedWindow={esWindow}
+          startDate={esStartDate}
+          endDate={esEndDate}
+          benchmarkMethodology={esMethodology}
+          isLoading={isLoadingEs}
+          isRunningStudy={isRunningEs}
+          actionNotice={esNotice}
+          onChangeSymbol={setEsSymbol}
+          onChangeSentiment={setEsSentiment}
+          onChangeWindow={setEsWindow}
+          onChangeStartDate={setEsStartDate}
+          onChangeEndDate={setEsEndDate}
+          onChangeBenchmarkMethodology={setEsMethodology}
+          onRunStudy={handleRunEventStudy}
+          onRefresh={loadEventStudyData}
         />
       )}
     </div>

@@ -35,6 +35,7 @@ def get_all_supported_instruments() -> List[str]:
 ALL_SUPPORTED_INSTRUMENTS = market_universe_registry.get_all_supported_symbols()
 
 TIMEFRAME_MINUTES: Dict[str, int] = {
+    "5m": 5,
     "15m": 15,
     "1h": 60,
     "4h": 240,
@@ -42,7 +43,7 @@ TIMEFRAME_MINUTES: Dict[str, int] = {
     "1W": 10080,
 }
 
-VALID_TIMEFRAMES = list(TIMEFRAME_MINUTES.keys())
+VALID_TIMEFRAMES = ["15m", "1h", "4h", "1D", "1W"]
 
 
 @dataclass

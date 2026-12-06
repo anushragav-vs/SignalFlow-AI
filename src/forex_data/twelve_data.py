@@ -26,6 +26,7 @@ from src.forex_data.base import (
 logger = logging.getLogger(__name__)
 
 TWELVE_DATA_INTERVAL_MAP = {
+    "5m": "5min",
     "15m": "15min",
     "1h": "1h",
     "4h": "4h",

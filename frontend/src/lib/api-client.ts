@@ -23,6 +23,10 @@ import type {
   QuantValidationSummaryResponse,
   MarketUniverseResponse,
   UniverseRefreshStatus,
+  EventBenchmarkMethodology,
+  EventStudyEventsResponse,
+  EventStudyOverviewResponse,
+  EventWindow,
 } from '../types';
 
 const API_BASE = '/api';
@@ -287,6 +291,66 @@ export const api = {
       `${API_BASE}/quant/validation/backtests?${qs.toString()}`
     );
   },
+
+  // Historical News Event Study & Signal Effectiveness Endpoints
+  getEventStudyOverview: (params?: {
+    run_id?: string;
+    symbol?: string;
+    sentiment?: string;
+    window?: string;
+    start_date?: string;
+    end_date?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.run_id) qs.set('run_id', params.run_id);
+    if (params?.symbol && params.symbol !== 'ALL') qs.set('symbol', params.symbol);
+    if (params?.sentiment && params.sentiment !== 'ALL') qs.set('sentiment', params.sentiment);
+    if (params?.window && params.window !== 'ALL') qs.set('window', params.window);
+    if (params?.start_date) qs.set('start_date', params.start_date);
+    if (params?.end_date) qs.set('end_date', params.end_date);
+    const queryStr = qs.toString();
+    return fetchJson<EventStudyOverviewResponse>(`${API_BASE}/event-study/overview${queryStr ? `?${queryStr}` : ''}`);
+  },
+
+  getEventStudyEvents: (params?: {
+    run_id?: string;
+    symbol?: string;
+    sentiment?: string;
+    window?: string;
+    start_date?: string;
+    end_date?: string;
+    primary_only?: boolean;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.run_id) qs.set('run_id', params.run_id);
+    if (params?.symbol && params.symbol !== 'ALL') qs.set('symbol', params.symbol);
+    if (params?.sentiment && params.sentiment !== 'ALL') qs.set('sentiment', params.sentiment);
+    if (params?.window && params.window !== 'ALL') qs.set('window', params.window);
+    if (params?.start_date) qs.set('start_date', params.start_date);
+    if (params?.end_date) qs.set('end_date', params.end_date);
+    if (params?.primary_only) qs.set('primary_only', 'true');
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const queryStr = qs.toString();
+    return fetchJson<EventStudyEventsResponse>(`${API_BASE}/event-study/events${queryStr ? `?${queryStr}` : ''}`);
+  },
+
+  runEventStudy: (payload?: {
+    symbols?: string[];
+    windows?: EventWindow[];
+    benchmark_methodology?: EventBenchmarkMethodology;
+    deduplicate_events?: boolean;
+    include_inferred_tickers?: boolean;
+    refresh_market_data?: boolean;
+    async_mode?: boolean;
+  }) =>
+    fetchJson<any>(`${API_BASE}/event-study/run`, {
+      method: 'POST',
+      body: JSON.stringify(payload || { async_mode: true }),
+    }),
+
+  getEventStudyRunStatus: (runId: string) =>
+    fetchJson<EventStudyOverviewResponse>(`${API_BASE}/event-study/runs/${encodeURIComponent(runId)}`),
 };
 
 export const apiClient = api;
