@@ -5,12 +5,16 @@ import {
   ShieldCheck,
   TrendingUp,
   Compass,
+  BarChart3,
   RefreshCw,
   AlertCircle,
 } from 'lucide-react';
 import { api } from '../../lib/api-client';
 import { FIXED_NON_STOCK_INSTRUMENTS } from '../../lib/universe';
 import type {
+  BacktestListItem,
+  BacktestRunDetail,
+  BacktestStrategyInfo,
   ConditionalRegimeEventsResponse,
   ConditionalRegimeOverviewResponse,
   EventBenchmarkMethodology,
@@ -33,8 +37,9 @@ import { PerformanceLabView } from './PerformanceLabView';
 import { ValidationLabView } from './ValidationLabView';
 import { EventStudyLabView } from './EventStudyLabView';
 import { MarketRegimeLabView } from './MarketRegimeLabView';
+import { BacktestingLabView } from './BacktestingLabView';
 
-export type QuantLabTab = 'research' | 'performance' | 'validation' | 'event-study' | 'market-regime';
+export type QuantLabTab = 'research' | 'performance' | 'validation' | 'event-study' | 'market-regime' | 'backtesting';
 
 const QUANT_TIMEFRAMES: PredictionTimeframe[] = ['15m', '1h', '4h', '1D', '1W'];
 
@@ -91,6 +96,16 @@ export const QuantLabsPage: React.FC = () => {
   const [isLoadingMr, setIsLoadingMr] = useState<boolean>(false);
   const [isRunningMr, setIsRunningMr] = useState<boolean>(false);
   const [mrNotice, setMrNotice] = useState<string | null>(null);
+
+  // Regime-Aware Strategy Backtesting state
+  const [btStrategies, setBtStrategies] = useState<BacktestStrategyInfo[]>([]);
+  const [btRunsList, setBtRunsList] = useState<BacktestListItem[]>([]);
+  const [btSelectedRunId, setBtSelectedRunId] = useState<string | null>(null);
+  const [btActiveRun, setBtActiveRun] = useState<BacktestRunDetail | null>(null);
+  const [isLoadingBtList, setIsLoadingBtList] = useState<boolean>(false);
+  const [isLoadingBtRun, setIsLoadingBtRun] = useState<boolean>(false);
+  const [isRunningBt, setIsRunningBt] = useState<boolean>(false);
+  const [btNotice, setBtNotice] = useState<string | null>(null);
 
   const loadLabData = useCallback(async () => {
     setIsLoading(true);
@@ -259,6 +274,89 @@ export const QuantLabsPage: React.FC = () => {
     }
   };
 
+  const loadBacktestingData = useCallback(async (targetRunId?: string | null) => {
+    setIsLoadingBtList(true);
+    try {
+      const [stratRes, listRes] = await Promise.all([
+        api.getBacktestStrategies(),
+        api.listBacktests({ limit: 30 }),
+      ]);
+      setBtStrategies(stratRes.strategies || []);
+      const runs = listRes.runs || [];
+      setBtRunsList(runs);
+
+      const chosenId = targetRunId || btSelectedRunId || (runs.length > 0 ? runs[0].run_id : null);
+      if (chosenId) {
+        setBtSelectedRunId(chosenId);
+        setIsLoadingBtRun(true);
+        try {
+          const detail = await api.getBacktestDetail(chosenId);
+          setBtActiveRun(detail);
+        } finally {
+          setIsLoadingBtRun(false);
+        }
+      } else {
+        setBtActiveRun(null);
+      }
+    } catch (err: any) {
+      setBtNotice(err?.message || 'Failed to load Strategy Backtests.');
+    } finally {
+      setIsLoadingBtList(false);
+    }
+  }, [btSelectedRunId]);
+
+  useEffect(() => {
+    if (activeLab === 'backtesting') {
+      loadBacktestingData();
+    }
+  }, [activeLab, loadBacktestingData]);
+
+  const handleSelectBacktestRun = async (runId: string) => {
+    setBtSelectedRunId(runId);
+    setIsLoadingBtRun(true);
+    try {
+      const detail = await api.getBacktestDetail(runId);
+      setBtActiveRun(detail);
+    } catch (err: any) {
+      setBtNotice(err?.message || `Failed to load backtest ${runId}.`);
+    } finally {
+      setIsLoadingBtRun(false);
+    }
+  };
+
+  const handleRunBacktest = async (payload: any) => {
+    setIsRunningBt(true);
+    setBtNotice(null);
+    try {
+      const launchRes = await api.runBacktest(payload);
+      const runId = launchRes?.run_id;
+      if (launchRes?.status === 'completed' || launchRes?.status === 'insufficient_data' || !runId) {
+        await loadBacktestingData(runId);
+        return;
+      }
+
+      setBtNotice(`Backtest ${runId} queued in background...`);
+      for (let attempt = 0; attempt < 30; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        const detail = await api.getBacktestDetail(runId);
+        if (detail.status === 'completed' || detail.status === 'insufficient_data') {
+          setBtNotice(`Completed backtest ${runId} (${detail.overall_metrics?.num_trades ?? 0} trades).`);
+          await loadBacktestingData(runId);
+          return;
+        }
+        if (detail.status === 'failed') {
+          setBtNotice(detail.error_message || `Backtest ${runId} failed.`);
+          return;
+        }
+      }
+      setBtNotice(`Backtest ${runId} still running in background; click Refresh shortly.`);
+    } catch (err: any) {
+      setBtNotice(err?.message || 'Failed to execute Backtest.');
+    } finally {
+      setIsRunningBt(false);
+    }
+  };
+
   const handleRunEventStudy = async () => {
     setIsRunningEs(true);
     setEsNotice(null);
@@ -371,6 +469,7 @@ export const QuantLabsPage: React.FC = () => {
     { id: 'validation', label: 'Validation Lab', icon: ShieldCheck, badge: validationSummary?.overall_status || 'Audit' },
     { id: 'event-study', label: 'Historical Event Study', icon: TrendingUp, badge: esOverview?.has_run ? `${esOverview.overall_summary?.independent_events ?? 0} Events` : 'CAR & Signals' },
     { id: 'market-regime', label: 'Market Regime Analysis', icon: Compass, badge: mrTimeline?.current_regime || 'Regimes' },
+    { id: 'backtesting', label: 'Backtesting Lab', icon: BarChart3, badge: btRunsList.length > 0 ? `${btRunsList.length} Runs` : 'Strategies' },
   ];
 
   return (
@@ -433,7 +532,7 @@ export const QuantLabsPage: React.FC = () => {
       </div>
 
       {/* Sub-navigation across the Labs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
         {labs.map((lab) => {
           const Icon = lab.icon;
           const isActive = activeLab === lab.id;
@@ -566,6 +665,23 @@ export const QuantLabsPage: React.FC = () => {
           onRecalculateTimeline={() => loadMarketRegimeData(true)}
           onRunConditionalAnalysis={handleRunConditionalRegimeAnalysis}
           onRefresh={() => loadMarketRegimeData(false)}
+        />
+      )}
+
+      {activeLab === 'backtesting' && (
+        <BacktestingLabView
+          universeInstruments={universeInstruments}
+          strategies={btStrategies}
+          runsList={btRunsList}
+          activeRun={btActiveRun}
+          selectedRunId={btSelectedRunId}
+          isLoadingList={isLoadingBtList}
+          isLoadingRun={isLoadingBtRun}
+          isRunningBacktest={isRunningBt}
+          actionNotice={btNotice}
+          onSelectRun={handleSelectBacktestRun}
+          onRefresh={() => loadBacktestingData()}
+          onRunBacktest={handleRunBacktest}
         />
       )}
     </div>

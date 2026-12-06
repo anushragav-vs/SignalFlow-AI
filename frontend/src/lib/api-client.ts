@@ -31,6 +31,9 @@ import type {
   MarketRegimeDistributionResponse,
   ConditionalRegimeOverviewResponse,
   ConditionalRegimeEventsResponse,
+  BacktestStrategyInfo,
+  BacktestListItem,
+  BacktestRunDetail,
 } from '../types';
 
 const API_BASE = '/api';
@@ -466,6 +469,44 @@ export const api = {
       `${API_BASE}/market-regime/conditional/events${queryStr ? `?${queryStr}` : ''}`
     );
   },
+
+  // Regime-Aware Strategy Backtesting Endpoints
+  getBacktestStrategies: () =>
+    fetchJson<{ count: number; strategies: BacktestStrategyInfo[] }>(`${API_BASE}/backtests/strategies`),
+
+  listBacktests: (params?: { symbol?: string; strategy_type?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.symbol && params.symbol !== 'ALL') qs.set('symbol', params.symbol);
+    if (params?.strategy_type && params.strategy_type !== 'all') qs.set('strategy_type', params.strategy_type);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return fetchJson<{ count: number; runs: BacktestListItem[] }>(`${API_BASE}/backtests${q ? `?${q}` : ''}`);
+  },
+
+  getBacktestDetail: (runId: string) =>
+    fetchJson<BacktestRunDetail>(`${API_BASE}/backtests/${encodeURIComponent(runId)}`),
+
+  runBacktest: (payload: {
+    name?: string;
+    strategy_type: string;
+    symbol: string;
+    timeframe: string;
+    start_date?: string;
+    end_date?: string;
+    parameters?: Record<string, any>;
+    execution?: Record<string, any>;
+    train_ratio?: number;
+    walk_forward_splits?: number;
+    run_sensitivity?: boolean;
+    run_multi_instrument_robustness?: boolean;
+    include_baseline_comparison?: boolean;
+    refresh_market_data?: boolean;
+    async_mode?: boolean;
+  }) =>
+    fetchJson<BacktestRunDetail>(`${API_BASE}/backtests/run`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
 
 export const apiClient = api;
