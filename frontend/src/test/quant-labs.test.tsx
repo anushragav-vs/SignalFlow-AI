@@ -5,8 +5,12 @@ import { QuantLabsPage } from '../features/quant-labs/QuantLabsPage';
 import { Sidebar } from '../components/layout/Sidebar';
 import { api } from '../lib/api-client';
 import type {
+  ConditionalRegimeEventsResponse,
+  ConditionalRegimeOverviewResponse,
   EventStudyEventsResponse,
   EventStudyOverviewResponse,
+  MarketRegimeDistributionResponse,
+  MarketRegimeTimelineResponse,
   QuantAblationResponse,
   QuantComparisonsResponse,
   QuantPerformanceSummaryResponse,
@@ -569,6 +573,367 @@ describe('SignalFlow AI - Quant Labs Frontend Suite', () => {
     fireEvent.click(screen.getByText('Run Event Study'));
     await waitFor(() => {
       expect(runEsSpy).toHaveBeenCalled();
+    });
+  });
+
+  it('navigates Market Regime Analysis tab, renders timeline/matrix/events, and runs conditional study', async () => {
+    const mockTimeline: MarketRegimeTimelineResponse = {
+      symbol: 'EURUSD',
+      display_name: 'Euro / US Dollar',
+      asset_class: 'FOREX',
+      trading_calendar: '24x5',
+      timeframe: '1h',
+      calculated_at: '2026-12-06T12:00:00Z',
+      status: 'completed',
+      candle_count: 180,
+      classified_bar_count: 145,
+      warmup_bars: 35,
+      incomplete_skipped: 2,
+      gap_count: 1,
+      coverage_start: '2026-11-10T00:00:00Z',
+      coverage_end: '2026-12-06T12:00:00Z',
+      current_regime: 'TRENDING',
+      current_regime_label: 'Trending',
+      current_bar_timestamp: '2026-12-06T11:00:00Z',
+      current_features: {
+        timestamp: '2026-12-06T11:00:00Z',
+        bar_close_timestamp: '2026-12-06T12:00:00Z',
+        adx: 31.4,
+        plus_di: 29.2,
+        minus_di: 12.8,
+        atr: 0.0014,
+        atr_norm: 0.00129,
+        realized_vol: 0.0011,
+        ma_slope: 0.00045,
+        ma_slope_norm: 0.00041,
+        efficiency_ratio: 0.58,
+        vol_percentile: 0.62,
+        vol_ratio_to_median: 1.09,
+        has_preceding_gap: false,
+      },
+      distribution: [
+        { regime: 'TRENDING', regime_label: 'Trending', bar_count: 60, interval_count: 3, pct_time: 41.38, total_duration_minutes: 3600, avg_duration_minutes: 1200 },
+        { regime: 'RANGING', regime_label: 'Ranging', bar_count: 50, interval_count: 4, pct_time: 34.48, total_duration_minutes: 3000, avg_duration_minutes: 750 },
+        { regime: 'HIGH_VOLATILITY', regime_label: 'High Volatility', bar_count: 20, interval_count: 2, pct_time: 13.79, total_duration_minutes: 1200, avg_duration_minutes: 600 },
+        { regime: 'LOW_VOLATILITY', regime_label: 'Low Volatility', bar_count: 15, interval_count: 1, pct_time: 10.34, total_duration_minutes: 900, avg_duration_minutes: 900 },
+      ],
+      intervals: [
+        {
+          symbol: 'EURUSD',
+          timeframe: '1h',
+          asset_class: 'FOREX',
+          regime: 'RANGING',
+          start_timestamp: '2026-11-10T00:00:00Z',
+          end_timestamp: '2026-11-12T02:00:00Z',
+          duration_minutes: 3000,
+          bar_count: 50,
+          mean_adx: 16.5,
+          mean_atr_norm: 0.0009,
+          mean_realized_vol: 0.0008,
+          mean_efficiency_ratio: 0.18,
+          mean_vol_percentile: 0.45,
+        },
+        {
+          symbol: 'EURUSD',
+          timeframe: '1h',
+          asset_class: 'FOREX',
+          regime: 'TRENDING',
+          start_timestamp: '2026-11-12T02:00:00Z',
+          end_timestamp: '2026-11-14T14:00:00Z',
+          duration_minutes: 3600,
+          bar_count: 60,
+          mean_adx: 32.1,
+          mean_atr_norm: 0.0012,
+          mean_realized_vol: 0.0011,
+          mean_efficiency_ratio: 0.61,
+          mean_vol_percentile: 0.6,
+        },
+      ],
+      total_transitions: 4,
+      transitions: [
+        { from_regime: 'RANGING', to_regime: 'TRENDING', transition_count: 2, transition_probability: 0.6667 },
+        { from_regime: 'TRENDING', to_regime: 'HIGH_VOLATILITY', transition_count: 1, transition_probability: 0.5 },
+      ],
+      transition_matrix: {
+        TRENDING: { TRENDING: 0, RANGING: 0.5, HIGH_VOLATILITY: 0.5, LOW_VOLATILITY: 0 },
+        RANGING: { TRENDING: 0.6667, RANGING: 0, HIGH_VOLATILITY: 0.3333, LOW_VOLATILITY: 0 },
+        HIGH_VOLATILITY: { TRENDING: 0, RANGING: 1, HIGH_VOLATILITY: 0, LOW_VOLATILITY: 0 },
+        LOW_VOLATILITY: { TRENDING: 0, RANGING: 1, HIGH_VOLATILITY: 0, LOW_VOLATILITY: 0 },
+      },
+      data_warnings: ['Excluded 2 incomplete or invalid OHLCV candle(s).'],
+    };
+
+    const mockDistribution: MarketRegimeDistributionResponse = {
+      scope: 'universe',
+      timeframe: '1h',
+      active_universe_count: 24,
+      covered_instruments_count: 4,
+      total_classified_bars: 500,
+      instruments: [
+        {
+          symbol: 'EURUSD',
+          display_name: 'Euro / US Dollar',
+          asset_class: 'FOREX',
+          status: 'completed',
+          current_regime: 'TRENDING',
+          candle_count: 180,
+          classified_bar_count: 145,
+          total_transitions: 4,
+          pct_by_regime: { TRENDING: 41.38, RANGING: 34.48, HIGH_VOLATILITY: 13.79, LOW_VOLATILITY: 10.34 },
+          data_warnings: [],
+        },
+      ],
+    };
+
+    const mockCondOverview: ConditionalRegimeOverviewResponse = {
+      has_run: true,
+      run_id: 'mr_test001',
+      status: 'completed',
+      overall_summary: {
+        total_matched_events: 14,
+        independent_events: 12,
+        valid_observations: 12,
+        missing_data_count: 0,
+        excluded_neutral_for_direction: 2,
+        mean_actual_return: 0.0021,
+        median_actual_return: 0.0019,
+        mean_benchmark_return: 0.0,
+        mean_abnormal_return: 0.0021,
+        median_abnormal_return: 0.0019,
+        std_abnormal_return: 0.0031,
+        cumulative_abnormal_return: 0.0252,
+        positive_ar_rate: 0.75,
+        directional_accuracy: 0.7,
+        raw_directional_accuracy: 0.7,
+        false_positive_rate: 0.3,
+        win_count: 7,
+        loss_count: 3,
+        win_loss_ratio: 2.33,
+        signal_consistency: 0.67,
+        ci_95_lower: 0.0002,
+        ci_95_upper: 0.004,
+        t_statistic: 2.3,
+        p_value_ttest: 0.04,
+        p_value_wilcoxon: 0.05,
+        overlapping_cluster_count: 10,
+        effective_sample_size: 10,
+        cluster_adjusted_t_stat: 2.2,
+        cluster_adjusted_p_value: 0.055,
+        holm_adjusted_p_value: 0.11,
+        tests_in_family: 2,
+        is_significant_holm: false,
+        conclusion_tier: 'exploratory_unadjusted_only',
+        significance_status: 'exploratory_failed_holm_m2',
+        is_statistically_significant: false,
+        warnings: ['Observational event study association does not imply causal proof.'],
+      },
+      regime_summaries: [
+        {
+          slice_key: 'TRENDING',
+          slice_label: 'Trending',
+          regime: 'TRENDING',
+          event_count: 6,
+          independent_events: 6,
+          valid_observations: 6,
+          missing_data_count: 0,
+          overlapping_cluster_count: 5,
+          effective_sample_size: 5,
+          mean_actual_return: 0.0035,
+          mean_benchmark_return: 0.0,
+          mean_abnormal_return: 0.0035,
+          median_abnormal_return: 0.0031,
+          cumulative_abnormal_return: 0.021,
+          win_rate: 0.83,
+          directional_accuracy: 0.83,
+          false_positive_rate: 0.17,
+          signal_consistency: 1.2,
+          ci_95_lower: 0.001,
+          ci_95_upper: 0.006,
+          p_value_ttest: 0.04,
+          cluster_adjusted_p_value: 0.06,
+          holm_adjusted_p_value: 0.06,
+          tests_in_family: 1,
+          conclusion_tier: 'insufficient_sample_size',
+          significance_status: 'insufficient_sample_size',
+          is_statistically_significant: false,
+        },
+      ],
+      conditional_matrix: [
+        {
+          slice_key: 'TRENDING|Bullish',
+          slice_label: 'Trending • Bullish',
+          regime: 'TRENDING',
+          sentiment: 'Bullish',
+          event_count: 4,
+          independent_events: 4,
+          valid_observations: 4,
+          missing_data_count: 0,
+          overlapping_cluster_count: 4,
+          effective_sample_size: 4,
+          mean_actual_return: 0.0041,
+          mean_benchmark_return: 0.0,
+          mean_abnormal_return: 0.0041,
+          median_abnormal_return: 0.004,
+          cumulative_abnormal_return: 0.0164,
+          win_rate: 0.75,
+          directional_accuracy: 0.75,
+          false_positive_rate: 0.25,
+          signal_consistency: 1.1,
+          ci_95_lower: null,
+          ci_95_upper: null,
+          p_value_ttest: null,
+          cluster_adjusted_p_value: null,
+          holm_adjusted_p_value: null,
+          tests_in_family: 1,
+          conclusion_tier: 'insufficient_sample_size',
+          significance_status: 'insufficient_sample_size',
+          is_statistically_significant: false,
+        },
+        {
+          slice_key: 'RANGING|Neutral',
+          slice_label: 'Ranging • Neutral',
+          regime: 'RANGING',
+          sentiment: 'Neutral',
+          event_count: 2,
+          independent_events: 2,
+          valid_observations: 2,
+          missing_data_count: 0,
+          overlapping_cluster_count: 2,
+          effective_sample_size: 2,
+          mean_actual_return: 0.0002,
+          mean_benchmark_return: 0.0,
+          mean_abnormal_return: 0.0002,
+          median_abnormal_return: 0.0002,
+          cumulative_abnormal_return: 0.0004,
+          win_rate: 0.5,
+          directional_accuracy: null,
+          false_positive_rate: null,
+          signal_consistency: null,
+          ci_95_lower: null,
+          ci_95_upper: null,
+          p_value_ttest: null,
+          cluster_adjusted_p_value: null,
+          holm_adjusted_p_value: null,
+          tests_in_family: 1,
+          conclusion_tier: 'non_directional_baseline',
+          significance_status: 'non_directional_baseline',
+          is_statistically_significant: false,
+        },
+      ],
+      transition_conditioned_summaries: [
+        {
+          slice_key: 'recent_transition',
+          slice_label: 'Post-Transition Regime (<=24h)',
+          regime: 'TRANSITION',
+          event_count: 3,
+          independent_events: 3,
+          valid_observations: 3,
+          missing_data_count: 0,
+          overlapping_cluster_count: 3,
+          effective_sample_size: 3,
+          mean_actual_return: 0.0028,
+          mean_benchmark_return: 0.0,
+          mean_abnormal_return: 0.0028,
+          median_abnormal_return: 0.0025,
+          cumulative_abnormal_return: 0.0084,
+          win_rate: 0.67,
+          directional_accuracy: 0.67,
+          false_positive_rate: 0.33,
+          signal_consistency: 0.9,
+          ci_95_lower: null,
+          ci_95_upper: null,
+          p_value_ttest: null,
+          cluster_adjusted_p_value: null,
+          holm_adjusted_p_value: null,
+          tests_in_family: 1,
+          conclusion_tier: 'insufficient_sample_size',
+          significance_status: 'insufficient_sample_size',
+          is_statistically_significant: false,
+        },
+      ],
+      limitations: ['Observational event study association does not imply causal proof.'],
+    };
+
+    const mockCondEvents: ConditionalRegimeEventsResponse = {
+      run_id: 'mr_test001',
+      count: 1,
+      events: [
+        {
+          event_key: '201:EURUSD:1h:category_benchmark:1h',
+          signal_id: 201,
+          canonical_symbol: 'EURUSD',
+          asset_class: 'FOREX',
+          headline: 'Eurozone GDP beats expectations under trending dollar move',
+          sentiment: 'Bullish',
+          confidence: 0.89,
+          confidence_bucket: '0.80-0.90',
+          publisher: 'Reuters',
+          event_group_id: 'EURUSD:grp_mr',
+          is_primary_in_group: true,
+          published_timestamp: '2026-11-18T14:30:00Z',
+          event_timestamp: '2026-11-18T14:30:00Z',
+          timestamp_source: 'published_iso',
+          event_window: '1h',
+          candle_timeframe: '1h',
+          pre_event_regime: 'TRENDING',
+          previous_regime: 'RANGING',
+          regime_transition_recent: false,
+          regime_timeframe: '1h',
+          regime_bar_timestamp: '2026-11-18T13:00:00Z',
+          regime_bar_close_timestamp: '2026-11-18T14:00:00Z',
+          regime_lag_minutes: 30,
+          regime_adx: 31.4,
+          regime_atr_norm: 0.00129,
+          regime_vol_percentile: 0.62,
+          regime_status: 'valid',
+          entry_timestamp: '2026-11-18T15:00:00Z',
+          exit_timestamp: '2026-11-18T16:00:00Z',
+          entry_price: 1.085,
+          exit_price: 1.0895,
+          session_status: 'in_session',
+          actual_return: 0.0041,
+          benchmark_symbol: null,
+          benchmark_methodology: 'category_benchmark',
+          benchmark_return: 0.0,
+          abnormal_return: 0.0041,
+          direction_correct: true,
+          false_positive: false,
+          data_status: 'valid',
+        },
+      ],
+    };
+
+    vi.spyOn(api, 'getQuantResearchComparisons').mockResolvedValue(mockComparisons);
+    vi.spyOn(api, 'getQuantResearchAblation').mockResolvedValue(mockAblation);
+    vi.spyOn(api, 'getQuantResearchExperiments').mockResolvedValue({ count: 0, mlflow_available: false, experiments: [] });
+    vi.spyOn(api, 'getQuantPerformanceSummary').mockResolvedValue(mockPerf);
+    vi.spyOn(api, 'getQuantValidationSummary').mockResolvedValue(mockValidation);
+    vi.spyOn(api, 'getMarketRegimeTimeline').mockResolvedValue(mockTimeline);
+    vi.spyOn(api, 'getMarketRegimeDistribution').mockResolvedValue(mockDistribution);
+    const condOvSpy = vi.spyOn(api, 'getConditionalRegimeOverview').mockResolvedValue(mockCondOverview);
+    vi.spyOn(api, 'getConditionalRegimeEvents').mockResolvedValue(mockCondEvents);
+    const runCondSpy = vi
+      .spyOn(api, 'runConditionalRegimeAnalysis')
+      .mockResolvedValue({ run_id: 'mr_test001', status: 'completed' });
+
+    render(<QuantLabsPage />);
+
+    fireEvent.click(screen.getByText('Market Regime Analysis'));
+    await waitFor(() => {
+      expect(screen.getByText(/Market Regime Detection & Conditional Signal Analysis Engine/i)).toBeInTheDocument();
+      expect(screen.getByText(/Eurozone GDP beats expectations under trending dollar move/i)).toBeInTheDocument();
+      expect(screen.getByText(/Excluded 2 incomplete or invalid OHLCV candle/i)).toBeInTheDocument();
+      expect(screen.getByText(/Active Market Universe Regime Comparison/i)).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('Conditional Regime Filter'), { target: { value: 'TRENDING' } });
+    await waitFor(() => {
+      expect(condOvSpy).toHaveBeenCalledWith(expect.objectContaining({ regime: 'TRENDING' }));
+    });
+
+    fireEvent.click(screen.getByText('Run Conditional Analysis'));
+    await waitFor(() => {
+      expect(runCondSpy).toHaveBeenCalled();
     });
   });
 });
