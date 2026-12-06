@@ -9,6 +9,7 @@ significance guards, universe enforcement, and FastAPI routes.
 from datetime import datetime, timedelta, timezone
 import json
 import unittest
+from unittest.mock import patch
 from fastapi import HTTPException
 
 from api import (
@@ -361,28 +362,34 @@ class TestEventStudyEngine(unittest.TestCase):
         )
         t0 = datetime(2026, 11, 16, 14, 30, tzinfo=timezone.utc)
         candles = _make_candles("AAPL", "1h", t0, [220.0, 222.0, 226.0, 228.0], step_minutes=60)
-        store.save_candles(candles)
+        with patch("src.forex_data.base.market_universe_registry", reg), patch(
+            "src.forex_data.candle_store.market_universe_registry", reg
+        ):
+            store.save_candles(candles)
         bench_prov.save_benchmark_bars(
             [BenchmarkBar("SPY", "1h", c.timestamp, 500.0 + i, "synthetic_test", c.timestamp) for i, c in enumerate(candles)]
         )
 
-        svc = EventStudyService(
-            db=db,
-            candle_store=store,
-            registry=reg,
-            repository=repo,
-            benchmark_provider=bench_prov,
-            allow_network_fetch=False,
-        )
-        run_res = svc.run_study(
-            EventStudyRunConfig(
-                symbols=["AAPL"],
-                windows=["1h"],
-                include_inferred_tickers=True,
-                refresh_market_data=False,
-            ),
-            async_mode=False,
-        )
+        with patch("src.forex_data.base.market_universe_registry", reg), patch(
+            "src.forex_data.candle_store.market_universe_registry", reg
+        ):
+            svc = EventStudyService(
+                db=db,
+                candle_store=store,
+                registry=reg,
+                repository=repo,
+                benchmark_provider=bench_prov,
+                allow_network_fetch=False,
+            )
+            run_res = svc.run_study(
+                EventStudyRunConfig(
+                    symbols=["AAPL"],
+                    windows=["1h"],
+                    include_inferred_tickers=True,
+                    refresh_market_data=False,
+                ),
+                async_mode=False,
+            )
         self.assertEqual(run_res.status, "completed")
         self.assertEqual(run_res.universe_coverage["independent_events"], 1)
         self.assertIn("1h", run_res.car_series)
