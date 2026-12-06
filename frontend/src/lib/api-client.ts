@@ -27,6 +27,10 @@ import type {
   EventStudyEventsResponse,
   EventStudyOverviewResponse,
   EventWindow,
+  MarketRegimeTimelineResponse,
+  MarketRegimeDistributionResponse,
+  ConditionalRegimeOverviewResponse,
+  ConditionalRegimeEventsResponse,
 } from '../types';
 
 const API_BASE = '/api';
@@ -351,6 +355,117 @@ export const api = {
 
   getEventStudyRunStatus: (runId: string) =>
     fetchJson<EventStudyOverviewResponse>(`${API_BASE}/event-study/runs/${encodeURIComponent(runId)}`),
+
+  // Market Regime Detection & Conditional Signal Analysis Endpoints
+  getMarketRegimeTimeline: (
+    symbol: string,
+    params?: {
+      timeframe?: string;
+      start_date?: string;
+      end_date?: string;
+      recalculate?: boolean;
+      refresh?: boolean;
+    }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.timeframe) qs.set('timeframe', params.timeframe);
+    if (params?.start_date) qs.set('start_date', params.start_date);
+    if (params?.end_date) qs.set('end_date', params.end_date);
+    if (params?.recalculate) qs.set('recalculate', 'true');
+    if (params?.refresh) qs.set('refresh', 'true');
+    const queryStr = qs.toString();
+    return fetchJson<MarketRegimeTimelineResponse>(
+      `${API_BASE}/market-regime/timeline/${encodeURIComponent(symbol)}${queryStr ? `?${queryStr}` : ''}`
+    );
+  },
+
+  getMarketRegimeDistribution: (params?: {
+    symbol?: string;
+    timeframe?: string;
+    start_date?: string;
+    end_date?: string;
+    recalculate?: boolean;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.symbol && params.symbol !== 'ALL') qs.set('symbol', params.symbol);
+    if (params?.timeframe) qs.set('timeframe', params.timeframe);
+    if (params?.start_date) qs.set('start_date', params.start_date);
+    if (params?.end_date) qs.set('end_date', params.end_date);
+    if (params?.recalculate) qs.set('recalculate', 'true');
+    const queryStr = qs.toString();
+    return fetchJson<MarketRegimeDistributionResponse>(
+      `${API_BASE}/market-regime/distribution${queryStr ? `?${queryStr}` : ''}`
+    );
+  },
+
+  runConditionalRegimeAnalysis: (payload?: {
+    symbols?: string[];
+    windows?: EventWindow[];
+    regime_timeframe?: string;
+    benchmark_methodology?: EventBenchmarkMethodology;
+    start_date?: string;
+    end_date?: string;
+    async_mode?: boolean;
+  }) =>
+    fetchJson<any>(`${API_BASE}/market-regime/conditional/run`, {
+      method: 'POST',
+      body: JSON.stringify(payload || { async_mode: true }),
+    }),
+
+  getConditionalRegimeRunStatus: (runId: string) =>
+    fetchJson<ConditionalRegimeOverviewResponse>(
+      `${API_BASE}/market-regime/conditional/runs/${encodeURIComponent(runId)}`
+    ),
+
+  getConditionalRegimeOverview: (params?: {
+    run_id?: string;
+    symbol?: string;
+    sentiment?: string;
+    window?: string;
+    regime?: string;
+    start_date?: string;
+    end_date?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.run_id) qs.set('run_id', params.run_id);
+    if (params?.symbol && params.symbol !== 'ALL') qs.set('symbol', params.symbol);
+    if (params?.sentiment && params.sentiment !== 'ALL') qs.set('sentiment', params.sentiment);
+    if (params?.window && params.window !== 'ALL') qs.set('window', params.window);
+    if (params?.regime && params.regime !== 'ALL') qs.set('regime', params.regime);
+    if (params?.start_date) qs.set('start_date', params.start_date);
+    if (params?.end_date) qs.set('end_date', params.end_date);
+    const queryStr = qs.toString();
+    return fetchJson<ConditionalRegimeOverviewResponse>(
+      `${API_BASE}/market-regime/conditional/overview${queryStr ? `?${queryStr}` : ''}`
+    );
+  },
+
+  getConditionalRegimeEvents: (params?: {
+    run_id?: string;
+    symbol?: string;
+    sentiment?: string;
+    window?: string;
+    regime?: string;
+    start_date?: string;
+    end_date?: string;
+    primary_only?: boolean;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.run_id) qs.set('run_id', params.run_id);
+    if (params?.symbol && params.symbol !== 'ALL') qs.set('symbol', params.symbol);
+    if (params?.sentiment && params.sentiment !== 'ALL') qs.set('sentiment', params.sentiment);
+    if (params?.window && params.window !== 'ALL') qs.set('window', params.window);
+    if (params?.regime && params.regime !== 'ALL') qs.set('regime', params.regime);
+    if (params?.start_date) qs.set('start_date', params.start_date);
+    if (params?.end_date) qs.set('end_date', params.end_date);
+    if (params?.primary_only) qs.set('primary_only', 'true');
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const queryStr = qs.toString();
+    return fetchJson<ConditionalRegimeEventsResponse>(
+      `${API_BASE}/market-regime/conditional/events${queryStr ? `?${queryStr}` : ''}`
+    );
+  },
 };
 
 export const apiClient = api;

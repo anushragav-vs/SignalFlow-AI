@@ -4,30 +4,37 @@ import {
   Gauge,
   ShieldCheck,
   TrendingUp,
+  Compass,
   RefreshCw,
   AlertCircle,
 } from 'lucide-react';
 import { api } from '../../lib/api-client';
 import { FIXED_NON_STOCK_INSTRUMENTS } from '../../lib/universe';
 import type {
+  ConditionalRegimeEventsResponse,
+  ConditionalRegimeOverviewResponse,
   EventBenchmarkMethodology,
   EventStudyEventsResponse,
   EventStudyOverviewResponse,
   EventWindow,
+  MarketRegimeDistributionResponse,
+  MarketRegimeTimelineResponse,
   PredictionTimeframe,
   QuantAblationResponse,
   QuantComparisonsResponse,
   QuantExperimentRecord,
   QuantPerformanceSummaryResponse,
   QuantValidationSummaryResponse,
+  RegimeTimeframe,
   UniverseInstrument,
 } from '../../types';
 import { ResearchLabView } from './ResearchLabView';
 import { PerformanceLabView } from './PerformanceLabView';
 import { ValidationLabView } from './ValidationLabView';
 import { EventStudyLabView } from './EventStudyLabView';
+import { MarketRegimeLabView } from './MarketRegimeLabView';
 
-export type QuantLabTab = 'research' | 'performance' | 'validation' | 'event-study';
+export type QuantLabTab = 'research' | 'performance' | 'validation' | 'event-study' | 'market-regime';
 
 const QUANT_TIMEFRAMES: PredictionTimeframe[] = ['15m', '1h', '4h', '1D', '1W'];
 
@@ -67,6 +74,23 @@ export const QuantLabsPage: React.FC = () => {
   const [isLoadingEs, setIsLoadingEs] = useState<boolean>(false);
   const [isRunningEs, setIsRunningEs] = useState<boolean>(false);
   const [esNotice, setEsNotice] = useState<string | null>(null);
+
+  // Market Regime Analysis state
+  const [mrTimelineSymbol, setMrTimelineSymbol] = useState<string>('EURUSD');
+  const [mrRegimeTimeframe, setMrRegimeTimeframe] = useState<RegimeTimeframe>('1h');
+  const [mrSymbolFilter, setMrSymbolFilter] = useState<string>('ALL');
+  const [mrSentimentFilter, setMrSentimentFilter] = useState<string>('ALL');
+  const [mrRegimeFilter, setMrRegimeFilter] = useState<string>('ALL');
+  const [mrWindow, setMrWindow] = useState<EventWindow>('1h');
+  const [mrStartDate, setMrStartDate] = useState<string>('');
+  const [mrEndDate, setMrEndDate] = useState<string>('');
+  const [mrTimeline, setMrTimeline] = useState<MarketRegimeTimelineResponse | null>(null);
+  const [mrDistribution, setMrDistribution] = useState<MarketRegimeDistributionResponse | null>(null);
+  const [mrOverview, setMrOverview] = useState<ConditionalRegimeOverviewResponse | null>(null);
+  const [mrEvents, setMrEvents] = useState<ConditionalRegimeEventsResponse | null>(null);
+  const [isLoadingMr, setIsLoadingMr] = useState<boolean>(false);
+  const [isRunningMr, setIsRunningMr] = useState<boolean>(false);
+  const [mrNotice, setMrNotice] = useState<string | null>(null);
 
   const loadLabData = useCallback(async () => {
     setIsLoading(true);
@@ -141,6 +165,99 @@ export const QuantLabsPage: React.FC = () => {
       loadEventStudyData();
     }
   }, [activeLab, loadEventStudyData]);
+
+  const loadMarketRegimeData = useCallback(async (recalculate: boolean = false) => {
+    setIsLoadingMr(true);
+    try {
+      const condFilter = {
+        symbol: mrSymbolFilter,
+        sentiment: mrSentimentFilter,
+        window: mrWindow,
+        regime: mrRegimeFilter,
+        start_date: mrStartDate || undefined,
+        end_date: mrEndDate || undefined,
+      };
+      const [tlRes, distRes, ovRes, evRes] = await Promise.all([
+        api.getMarketRegimeTimeline(mrTimelineSymbol, {
+          timeframe: mrRegimeTimeframe,
+          start_date: mrStartDate || undefined,
+          end_date: mrEndDate || undefined,
+          recalculate,
+        }),
+        api.getMarketRegimeDistribution({
+          timeframe: mrRegimeTimeframe,
+          start_date: mrStartDate || undefined,
+          end_date: mrEndDate || undefined,
+        }),
+        api.getConditionalRegimeOverview(condFilter),
+        api.getConditionalRegimeEvents({ ...condFilter, limit: 300 }),
+      ]);
+      setMrTimeline(tlRes);
+      setMrDistribution(distRes);
+      setMrOverview(ovRes);
+      setMrEvents(evRes);
+    } catch (err: any) {
+      setMrNotice(err?.message || 'Failed to load Market Regime Analysis data.');
+    } finally {
+      setIsLoadingMr(false);
+    }
+  }, [
+    mrTimelineSymbol,
+    mrRegimeTimeframe,
+    mrSymbolFilter,
+    mrSentimentFilter,
+    mrRegimeFilter,
+    mrWindow,
+    mrStartDate,
+    mrEndDate,
+  ]);
+
+  useEffect(() => {
+    if (activeLab === 'market-regime') {
+      loadMarketRegimeData(false);
+    }
+  }, [activeLab, loadMarketRegimeData]);
+
+  const handleRunConditionalRegimeAnalysis = async () => {
+    setIsRunningMr(true);
+    setMrNotice(null);
+    try {
+      const launchRes = await api.runConditionalRegimeAnalysis({
+        symbols: mrSymbolFilter !== 'ALL' ? [mrSymbolFilter] : undefined,
+        windows: ['5m', '15m', '1h', '1d', '5d'],
+        regime_timeframe: mrRegimeTimeframe,
+        start_date: mrStartDate || undefined,
+        end_date: mrEndDate || undefined,
+        async_mode: true,
+      });
+
+      const runId = launchRes?.run_id;
+      if (launchRes?.status === 'completed' || !runId) {
+        await loadMarketRegimeData(false);
+        return;
+      }
+
+      setMrNotice(`Conditional regime analysis ${runId} queued in background...`);
+      for (let attempt = 0; attempt < 25; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        const st = await api.getConditionalRegimeRunStatus(runId);
+        if (st.status === 'completed') {
+          setMrNotice(`Completed conditional regime analysis ${runId}.`);
+          await loadMarketRegimeData(false);
+          return;
+        }
+        if (st.status === 'failed') {
+          setMrNotice(st.error_message || `Conditional regime analysis ${runId} failed.`);
+          return;
+        }
+      }
+      setMrNotice(`Conditional regime analysis ${runId} still running in background; click Reload shortly.`);
+    } catch (err: any) {
+      setMrNotice(err?.message || 'Failed to execute Conditional Market Regime Analysis.');
+    } finally {
+      setIsRunningMr(false);
+    }
+  };
 
   const handleRunEventStudy = async () => {
     setIsRunningEs(true);
@@ -253,6 +370,7 @@ export const QuantLabsPage: React.FC = () => {
     { id: 'performance', label: 'Performance Lab', icon: Gauge, badge: 'Latency & Profiling' },
     { id: 'validation', label: 'Validation Lab', icon: ShieldCheck, badge: validationSummary?.overall_status || 'Audit' },
     { id: 'event-study', label: 'Historical Event Study', icon: TrendingUp, badge: esOverview?.has_run ? `${esOverview.overall_summary?.independent_events ?? 0} Events` : 'CAR & Signals' },
+    { id: 'market-regime', label: 'Market Regime Analysis', icon: Compass, badge: mrTimeline?.current_regime || 'Regimes' },
   ];
 
   return (
@@ -315,7 +433,7 @@ export const QuantLabsPage: React.FC = () => {
       </div>
 
       {/* Sub-navigation across the Labs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         {labs.map((lab) => {
           const Icon = lab.icon;
           const isActive = activeLab === lab.id;
@@ -416,6 +534,38 @@ export const QuantLabsPage: React.FC = () => {
           onChangeBenchmarkMethodology={setEsMethodology}
           onRunStudy={handleRunEventStudy}
           onRefresh={loadEventStudyData}
+        />
+      )}
+
+      {activeLab === 'market-regime' && (
+        <MarketRegimeLabView
+          universeInstruments={universeInstruments}
+          timelineSymbol={mrTimelineSymbol}
+          regimeTimeframe={mrRegimeTimeframe}
+          selectedSymbolFilter={mrSymbolFilter}
+          selectedSentiment={mrSentimentFilter}
+          selectedRegimeFilter={mrRegimeFilter}
+          selectedWindow={mrWindow}
+          startDate={mrStartDate}
+          endDate={mrEndDate}
+          timeline={mrTimeline}
+          universeDistribution={mrDistribution}
+          conditionalOverview={mrOverview}
+          conditionalEvents={mrEvents}
+          isLoading={isLoadingMr}
+          isRunningConditional={isRunningMr}
+          actionNotice={mrNotice}
+          onChangeTimelineSymbol={setMrTimelineSymbol}
+          onChangeRegimeTimeframe={setMrRegimeTimeframe}
+          onChangeSelectedSymbolFilter={setMrSymbolFilter}
+          onChangeSelectedSentiment={setMrSentimentFilter}
+          onChangeSelectedRegimeFilter={setMrRegimeFilter}
+          onChangeSelectedWindow={setMrWindow}
+          onChangeStartDate={setMrStartDate}
+          onChangeEndDate={setMrEndDate}
+          onRecalculateTimeline={() => loadMarketRegimeData(true)}
+          onRunConditionalAnalysis={handleRunConditionalRegimeAnalysis}
+          onRefresh={() => loadMarketRegimeData(false)}
         />
       )}
     </div>
