@@ -223,6 +223,9 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
+# Optional: Performance & Profiling Extras (pytest-benchmark, py-spy)
+pip install -e ".[perf]"
+
 # Copy environment template
 Copy-Item .env.example .env
 ```
@@ -233,8 +236,13 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
+# Optional: Performance & Profiling Extras (pytest-benchmark, py-spy)
+pip install -e ".[perf]"
+
 cp .env.example .env
 ```
+
+> **Windows Profiling Note**: `cProfile`, `tracemalloc`, `psutil`, and `pytest-benchmark` work natively without elevated privileges. External process sampling with `py-spy` may require Administrator privileges on Windows or may be restricted by Windows Application Control policies; Quant Labs automatically detects actual runtime availability and reports its status honestly.
 
 ### 3. Add Google AI Studio API Key
 Open `.env` and set your key:

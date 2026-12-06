@@ -179,9 +179,15 @@ class LightGBMResearchForecaster(BaseForecaster):
         self.is_fitted = True
         return self
 
+    importance_method_name = "lightgbm_split_importance"
+
     def get_feature_importances(self) -> Optional[np.ndarray]:
-        if hasattr(self.regressor.model, "feature_importances_"):
-            return np.asarray(self.regressor.model.feature_importances_, dtype=float)
+        reg_imp = getattr(self.regressor.model, "feature_importances_", None)
+        if reg_imp is not None and float(np.sum(np.abs(reg_imp))) > 0.0:
+            return np.asarray(reg_imp, dtype=float)
+        clf_imp = getattr(self.classifier.model, "feature_importances_", None)
+        if clf_imp is not None:
+            return np.asarray(clf_imp, dtype=float)
         return None
 
     def predict(
@@ -292,9 +298,16 @@ class XGBoostResearchForecaster(BaseForecaster):
         self.is_fitted = True
         return self
 
+    importance_method_name = "xgboost_gain_importance"
+
     def get_feature_importances(self) -> Optional[np.ndarray]:
-        if hasattr(self.reg, "feature_importances_"):
-            return np.asarray(self.reg.feature_importances_, dtype=float)
+        reg_imp = getattr(self.reg, "feature_importances_", None)
+        if reg_imp is not None and float(np.sum(np.abs(reg_imp))) > 0.0:
+            return np.asarray(reg_imp, dtype=float)
+        if not getattr(self, "_single_class_mode", False):
+            clf_imp = getattr(self.clf, "feature_importances_", None)
+            if clf_imp is not None:
+                return np.asarray(clf_imp, dtype=float)
         return None
 
     def predict(
@@ -390,9 +403,15 @@ class RandomForestResearchForecaster(BaseForecaster):
         self.is_fitted = True
         return self
 
+    importance_method_name = "random_forest_impurity_importance"
+
     def get_feature_importances(self) -> Optional[np.ndarray]:
-        if hasattr(self.reg, "feature_importances_"):
-            return np.asarray(self.reg.feature_importances_, dtype=float)
+        reg_imp = getattr(self.reg, "feature_importances_", None)
+        if reg_imp is not None and float(np.sum(np.abs(reg_imp))) > 0.0:
+            return np.asarray(reg_imp, dtype=float)
+        clf_imp = getattr(self.clf, "feature_importances_", None)
+        if clf_imp is not None:
+            return np.asarray(clf_imp, dtype=float)
         return None
 
     def predict(
@@ -531,6 +550,19 @@ class SequenceLSTMForecaster(BaseForecaster):
                 self.resid_q90 = float(np.quantile(resids, 0.90))
         self.is_fitted = True
         return self
+
+    def predict_batch_returns(self, X: np.ndarray) -> np.ndarray:
+        """Vectorized expected-return inference for permutation explainability."""
+        arr = np.asarray(X, dtype=np.float32)
+        if arr.ndim == 1:
+            arr = arr.reshape(1, -1)
+        seq = np.repeat(arr[:, np.newaxis, :], self.seq_len, axis=1)
+        x_t = torch.tensor(seq, dtype=torch.float32)
+        assert self.net is not None
+        self.net.eval()
+        with torch.no_grad():
+            _, ret_out = self.net(x_t)
+            return ret_out.squeeze(-1).numpy().astype(float)
 
     def predict(
         self,
@@ -690,9 +722,15 @@ class ModelComparisonRunner:
                 comparisons.append(record)
                 continue
 
-            explain = {"supported": False, "reason": "No holdout model available."}
-            if res.get("fitted_model") is not None:
-                explain = self.explainer.explain_model(res["fitted_model"], cols)
+            explain_model = res.get("cv_fitted_model") or res.get("fitted_model")
+            explain = self.explainer.explain_model(
+                explain_model,
+                cols,
+                X_val=res.get("cv_val_X"),
+                y_val_return=res.get("cv_val_y_return"),
+                model_name=prototype.model_name,
+                dataset_version=dataset_ver,
+            )
 
             metrics_payload = {
                 "cv": res["cv_metrics"],

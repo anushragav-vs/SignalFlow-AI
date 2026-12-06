@@ -231,6 +231,31 @@ class QuantLabsService:
         if existing:
             latest_ds = existing[0]["dataset_version"]
             latest_batch = [e for e in existing if e["dataset_version"] == latest_ds]
+            needs_explain_refresh = any(
+                not str(e.get("model_name", "")).lower().startswith("naive")
+                and e.get("status") == "completed"
+                and (e.get("explainability", {}).get("schema_version", 1) < 2)
+                for e in latest_batch
+            )
+            if not needs_explain_refresh:
+                return {
+                    "status": "completed",
+                    "source": "persisted",
+                    "symbol": norm_sym,
+                    "timeframe": timeframe,
+                    "dataset_version": latest_ds,
+                    "comparisons": latest_batch,
+                }
+            candles = self._load_candles(norm_sym, timeframe, limit=300)
+            if len(candles) >= 40:
+                signals = self._load_signals(limit=150)
+                return self.comparison_runner.run_comparison(
+                    candles=candles,
+                    symbol=norm_sym,
+                    timeframe=timeframe,
+                    raw_signals=signals,
+                    persist=True,
+                )
             return {
                 "status": "completed",
                 "source": "persisted",

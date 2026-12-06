@@ -252,36 +252,105 @@ export const ResearchLabView: React.FC<ResearchLabViewProps> = ({
 
         <div className="lg:col-span-5 bg-[#090f1d] border border-[#16233b] rounded-xl p-5 shadow-lg flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center justify-between gap-2 mb-2">
               <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-cyan-400" />
                 Feature Explainability
               </h3>
-              <span className="text-[10px] font-mono text-cyan-300 bg-cyan-950/60 border border-cyan-800/50 px-2 py-0.5 rounded">
+              <span
+                data-testid="explainability-model-badge"
+                className="text-[10px] font-mono text-cyan-300 bg-cyan-950/60 border border-cyan-800/50 px-2 py-0.5 rounded"
+              >
                 {activeExplainModel?.model_name || 'Select Model'}
               </span>
             </div>
 
-            {!activeExplainModel?.explainability?.supported ? (
-              <div className="py-8 text-xs text-slate-400">
-                {activeExplainModel?.explainability?.reason || 'Select a tree or neural model row to inspect feature attributions.'}
+            {activeExplainModel?.explainability?.method_label && activeExplainModel?.explainability?.supported && (
+              <div className="mb-3 flex items-center justify-between text-[10px] font-mono text-slate-400">
+                <span>{activeExplainModel.explainability.method_label}</span>
+                {activeExplainModel.dataset_version && (
+                  <span className="text-slate-500">{activeExplainModel.dataset_version}</span>
+                )}
+              </div>
+            )}
+
+            {activeExplainModel?.status && activeExplainModel.status !== 'completed' ? (
+              <div className="py-8 text-xs text-amber-300/90 bg-amber-950/20 border border-amber-800/30 rounded-lg px-3">
+                {activeExplainModel.reason || `${activeExplainModel.model_name} was skipped for this dataset.`}
+              </div>
+            ) : !activeExplainModel?.explainability?.supported ? (
+              <div className="py-8 text-xs text-slate-300 bg-slate-900/50 border border-slate-800 rounded-lg px-3">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-1">
+                  {activeExplainModel?.explainability?.status_category === 'unsupported_model'
+                    ? 'Non-Parametric Prior (No Learned Features)'
+                    : activeExplainModel?.explainability?.status_category === 'calculation_error'
+                    ? 'Attribution Calculation Error'
+                    : 'Explainability Unavailable'}
+                </div>
+                <p className="text-slate-400">
+                  {activeExplainModel?.explainability?.reason ||
+                    'Select a tree or neural model row to inspect feature attributions.'}
+                </p>
               </div>
             ) : (
-              <div className="space-y-2.5">
-                {(activeExplainModel.explainability.domain_breakdown || []).slice(0, 7).map((item) => (
-                  <div key={item.domain} className="space-y-1">
-                    <div className="flex justify-between text-[11px] font-mono">
-                      <span className="text-slate-300">{item.domain}</span>
-                      <span className="text-cyan-300">{(item.importance * 100).toFixed(1)}%</span>
-                    </div>
-                    <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-cyan-500 to-teal-400"
-                        style={{ width: `${Math.min(100, Math.round(item.importance * 100))}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
+              <div className="space-y-3">
+                {(() => {
+                  const exp = activeExplainModel.explainability!;
+                  const topFeatures = (exp.top_features || []).slice(0, 6);
+                  const domains = (exp.domain_breakdown || []).slice(0, 5);
+                  return (
+                    <>
+                      {topFeatures.length > 0 && (
+                        <div className="space-y-2">
+                          {topFeatures.map((item) => {
+                            const pct =
+                              item.importance_pct !== undefined
+                                ? item.importance_pct
+                                : Number((item.importance * 100).toFixed(1));
+                            return (
+                              <div key={item.feature} className="space-y-1">
+                                <div className="flex justify-between text-[11px] font-mono gap-2">
+                                  <span className="text-slate-200 truncate" title={`${item.feature} (${item.domain})`}>
+                                    {item.feature}
+                                  </span>
+                                  <span className="text-cyan-300 shrink-0">{pct.toFixed(1)}%</span>
+                                </div>
+                                <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+                                  <div
+                                    className="h-full bg-gradient-to-r from-cyan-500 to-teal-400"
+                                    style={{ width: `${Math.min(100, Math.max(0, Math.round(pct)))}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {domains.length > 0 && (
+                        <div className={topFeatures.length > 0 ? 'pt-2 border-t border-slate-800/80 space-y-1.5' : 'space-y-2'}>
+                          {topFeatures.length > 0 && (
+                            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                              Domain Summary
+                            </div>
+                          )}
+                          {domains.map((item) => {
+                            const pct =
+                              item.importance_pct !== undefined
+                                ? item.importance_pct
+                                : Number((item.importance * 100).toFixed(1));
+                            return (
+                              <div key={item.domain} className="flex items-center justify-between text-[11px] font-mono">
+                                <span className="text-slate-400">{item.domain}</span>
+                                <span className="text-slate-200">{pct.toFixed(1)}%</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             )}
           </div>

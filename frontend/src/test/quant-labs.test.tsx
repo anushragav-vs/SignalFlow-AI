@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 import { QuantLabsPage } from '../features/quant-labs/QuantLabsPage';
+import { ResearchLabView } from '../features/quant-labs/ResearchLabView';
+import { PerformanceLabView } from '../features/quant-labs/PerformanceLabView';
 import { Sidebar } from '../components/layout/Sidebar';
 import { api } from '../lib/api-client';
 import type {
@@ -1217,5 +1219,181 @@ describe('SignalFlow AI - Quant Labs Frontend Suite', () => {
     await waitFor(() => {
       expect(runBtSpy).toHaveBeenCalled();
     });
+  });
+
+  it('switches Feature Explainability model badge and normalized features cleanly across Tree, LSTM, and NaiveBaseline', () => {
+    const compFixture: QuantComparisonsResponse = {
+      status: 'completed',
+      symbol: 'EUR/USD',
+      timeframe: '15m',
+      dataset_version: 'ds_unit_exp_1',
+      comparisons: [
+        {
+          model_name: 'RandomForest',
+          model_version: 'v1-rf-research',
+          status: 'completed',
+          dataset_version: 'ds_unit_exp_1',
+          feature_config: 'full_40_features',
+          metrics: {
+            forecast_metrics: {
+              mae: 0.0003,
+              rmse: 0.0004,
+              correlation: 0.2,
+              directional_accuracy: 58.0,
+              precision_macro: 0.55,
+              recall_macro: 0.55,
+              f1_macro: 0.55,
+              brier_score: 0.39,
+              picp: 80.0,
+              mpiw: 0.002,
+            },
+            strategy_metrics_gross: {
+              trades_count: 10,
+              cumulative_return_pct: 0.25,
+              sharpe_ratio: 1.1,
+              max_drawdown_pct: 0.2,
+              strategy_win_rate_pct: 60.0,
+            },
+          },
+          explainability: {
+            schema_version: 2,
+            model_name: 'RandomForest',
+            supported: true,
+            status_category: 'supported',
+            method: 'random_forest_impurity_importance',
+            method_label: 'RandomForest Mean Decrease Impurity',
+            top_features: [
+              { feature: 'rsi_14', domain: 'RSI', importance: 0.42, importance_pct: 42.0 },
+              { feature: 'atr_pct', domain: 'ATR', importance: 0.31, importance_pct: 31.0 },
+            ],
+            domain_breakdown: [{ domain: 'RSI', importance: 0.42, importance_pct: 42.0 }],
+          },
+        },
+        {
+          model_name: 'LSTM',
+          model_version: 'v1-lstm-research',
+          status: 'completed',
+          dataset_version: 'ds_unit_exp_1',
+          feature_config: 'full_40_features',
+          metrics: {
+            forecast_metrics: {
+              mae: 0.00035,
+              rmse: 0.00045,
+              correlation: 0.15,
+              directional_accuracy: 55.0,
+              precision_macro: 0.52,
+              recall_macro: 0.52,
+              f1_macro: 0.52,
+              brier_score: 0.41,
+              picp: 79.0,
+              mpiw: 0.0022,
+            },
+            strategy_metrics_gross: {
+              trades_count: 8,
+              cumulative_return_pct: 0.15,
+              sharpe_ratio: 0.85,
+              max_drawdown_pct: 0.3,
+              strategy_win_rate_pct: 55.0,
+            },
+          },
+          explainability: {
+            schema_version: 2,
+            model_name: 'LSTM',
+            supported: true,
+            status_category: 'supported',
+            method: 'validation_permutation_importance',
+            method_label: 'Validation Permutation Importance (ΔMAE)',
+            top_features: [
+              { feature: 'dist_to_ema_9', domain: 'EMA', importance: 0.55, importance_pct: 55.0 },
+            ],
+            domain_breakdown: [{ domain: 'EMA', importance: 0.55, importance_pct: 55.0 }],
+          },
+        },
+        {
+          model_name: 'NaiveBaseline',
+          model_version: 'v1-naive',
+          status: 'completed',
+          dataset_version: 'ds_unit_exp_1',
+          feature_config: 'full_40_features',
+          explainability: {
+            schema_version: 2,
+            model_name: 'NaiveBaseline',
+            supported: false,
+            status_category: 'unsupported_model',
+            reason: 'NaiveBaseline uses a deterministic zero-drift statistical prior without learned feature weights.',
+          },
+        },
+      ],
+    };
+
+    render(
+      <ResearchLabView
+        symbol="EUR/USD"
+        timeframe="15m"
+        comparisons={compFixture}
+        ablation={mockAblation}
+        experimentsHistory={[]}
+        mlflowAvailable={false}
+        isLoading={false}
+        isRunning={false}
+        actionNotice={null}
+        onRunExperiment={() => {}}
+      />
+    );
+
+    // Defaults to first supported model when LightGBM not present (RandomForest)
+    expect(screen.getByTestId('explainability-model-badge')).toHaveTextContent('RandomForest');
+    expect(screen.getByText('RandomForest Mean Decrease Impurity')).toBeInTheDocument();
+    expect(screen.getByText('rsi_14')).toBeInTheDocument();
+    expect(screen.getAllByText('42.0%').length).toBeGreaterThan(0);
+
+    // Select LSTM row -> badge and permutation features update together
+    fireEvent.click(screen.getAllByText('LSTM')[0]);
+    expect(screen.getByTestId('explainability-model-badge')).toHaveTextContent('LSTM');
+    expect(screen.getByText(/Validation Permutation Importance/i)).toBeInTheDocument();
+    expect(screen.getByText('dist_to_ema_9')).toBeInTheDocument();
+
+    // Select NaiveBaseline -> badge matches NaiveBaseline and shows clear non-parametric message
+    fireEvent.click(screen.getAllByText('NaiveBaseline')[0]);
+    expect(screen.getByTestId('explainability-model-badge')).toHaveTextContent('NaiveBaseline');
+    expect(screen.getByText(/Non-Parametric Prior/i)).toBeInTheDocument();
+  });
+
+  it('renders Performance Lab profiling tool badges with accurate ready, limited, blocked, and not installed states', () => {
+    const perfWithDetails: QuantPerformanceSummaryResponse = {
+      ...mockPerf,
+      environment: {
+        ...mockPerf.environment,
+        profiling_tools: {
+          cProfile: true,
+          pytest_benchmark: true,
+          py_spy: true,
+          other_blocked: false,
+          missing_tool: false,
+        },
+        profiling_tool_details: {
+          cProfile: { installed: true, available: true, status: 'ready', version: '3.14.7', note: 'Ready' },
+          pytest_benchmark: { installed: true, available: true, status: 'ready', version: '5.3.1', note: 'Ready' },
+          py_spy: { installed: true, available: true, status: 'limited', version: '0.4.4', note: 'Windows caveat' },
+          other_blocked: { installed: true, available: false, status: 'blocked', version: '0.4.4', note: 'Blocked by policy' },
+          missing_tool: { installed: false, available: false, status: 'not_installed', version: null, note: 'Not installed' },
+        },
+      },
+    };
+
+    render(
+      <PerformanceLabView
+        summary={perfWithDetails}
+        isLoading={false}
+        isRunning={false}
+        actionNotice={null}
+        onRunBenchmark={() => {}}
+      />
+    );
+
+    expect(screen.getByText('pytest_benchmark v5.3.1: ready')).toBeInTheDocument();
+    expect(screen.getByText('py_spy v0.4.4: limited (Windows)')).toBeInTheDocument();
+    expect(screen.getByText('other_blocked v0.4.4: blocked (OS policy)')).toBeInTheDocument();
+    expect(screen.getByText('missing_tool: not installed')).toBeInTheDocument();
   });
 });

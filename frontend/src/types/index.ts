@@ -557,11 +557,16 @@ export interface QuantStrategyMetricsGross {
 }
 
 export interface QuantExplainability {
+  schema_version?: number;
+  model_name?: string;
+  dataset_version?: string | null;
   supported: boolean;
+  status_category?: 'supported' | 'unsupported_model' | 'unavailable_data' | 'calculation_error' | string;
   reason?: string;
   method?: string;
-  top_features?: Array<{ feature: string; domain: string; importance: number }>;
-  domain_breakdown?: Array<{ domain: string; importance: number }>;
+  method_label?: string;
+  top_features?: Array<{ feature: string; domain: string; importance: number; importance_pct?: number }>;
+  domain_breakdown?: Array<{ domain: string; importance: number; importance_pct?: number }>;
   disclaimer?: string;
 }
 
@@ -669,6 +674,16 @@ export interface QuantBenchmarkRecord {
     git_commit?: string | null;
     libraries: Record<string, string>;
     profiling_tools: Record<string, boolean>;
+    profiling_tool_details?: Record<
+      string,
+      {
+        installed: boolean;
+        available: boolean;
+        status: 'ready' | 'limited' | 'blocked' | 'error' | 'not_installed' | string;
+        version?: string | null;
+        note?: string;
+      }
+    >;
   };
   latency: {
     workload: Record<string, number>;

@@ -278,18 +278,39 @@ export const PerformanceLabView: React.FC<PerformanceLabViewProps> = ({
 
           {env?.profiling_tools && (
             <div className="mt-4 pt-3 border-t border-slate-800 flex flex-wrap gap-1.5">
-              {Object.entries(env.profiling_tools).map(([tool, available]) => (
-                <span
-                  key={tool}
-                  className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
-                    available
-                      ? 'bg-emerald-950/50 border-emerald-700/40 text-emerald-300'
-                      : 'bg-slate-900 border-slate-800 text-slate-500'
-                  }`}
-                >
-                  {tool}: {available ? 'ready' : 'not installed'}
-                </span>
-              ))}
+              {Object.entries(env.profiling_tools).map(([tool, available]) => {
+                const detail = env.profiling_tool_details?.[tool];
+                const status = detail?.status || (available ? 'ready' : 'not_installed');
+                const verLabel = detail?.version ? ` v${detail.version}` : '';
+                const statusText =
+                  status === 'ready'
+                    ? 'ready'
+                    : status === 'limited'
+                    ? 'limited (Windows)'
+                    : status === 'blocked'
+                    ? 'blocked (OS policy)'
+                    : status === 'error'
+                    ? 'unavailable'
+                    : 'not installed';
+                const badgeClass =
+                  status === 'ready'
+                    ? 'bg-emerald-950/50 border-emerald-700/40 text-emerald-300'
+                    : status === 'limited' || status === 'blocked'
+                    ? 'bg-amber-950/50 border-amber-700/40 text-amber-300'
+                    : status === 'error'
+                    ? 'bg-rose-950/50 border-rose-700/40 text-rose-300'
+                    : 'bg-slate-900 border-slate-800 text-slate-500';
+                return (
+                  <span
+                    key={tool}
+                    title={detail?.note || statusText}
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono border ${badgeClass}`}
+                  >
+                    {tool}
+                    {verLabel}: {statusText}
+                  </span>
+                );
+              })}
             </div>
           )}
         </div>

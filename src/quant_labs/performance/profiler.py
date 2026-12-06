@@ -12,6 +12,9 @@ import io
 import os
 import platform
 import pstats
+import shutil
+import subprocess
+import sys
 import time
 import tracemalloc
 from datetime import datetime, timedelta, timezone
@@ -50,9 +53,177 @@ def _pkg_version(name: str) -> str:
         return "not_installed"
 
 
+def _detect_pytest_benchmark() -> Dict[str, Any]:
+    pkg_version: Optional[str] = None
+    try:
+        pkg_version = importlib.metadata.version("pytest-benchmark")
+    except Exception:
+        pkg_version = None
+
+    try:
+        import pytest_benchmark  # type: ignore
+
+        ver = pkg_version or getattr(pytest_benchmark, "__version__", None)
+        return {
+            "installed": True,
+            "available": True,
+            "status": "ready",
+            "version": ver,
+            "note": "Ready for pytest-benchmark CLI suites; Quant Labs uses monotonic inline timers.",
+        }
+    except Exception as exc:
+        if pkg_version is not None:
+            return {
+                "installed": True,
+                "available": False,
+                "status": "error",
+                "version": pkg_version,
+                "note": f"Installed ({pkg_version}), but import failed: {exc}",
+            }
+        return {
+            "installed": False,
+            "available": False,
+            "status": "not_installed",
+            "version": None,
+            "note": 'Install optional profiling extras: pip install -e ".[perf]"',
+        }
+
+
+def _find_py_spy_executable() -> Optional[str]:
+    which_path = shutil.which("py-spy")
+    if which_path:
+        return which_path
+    exe_name = "py-spy.exe" if os.name == "nt" else "py-spy"
+    candidate = os.path.join(os.path.dirname(sys.executable), exe_name)
+    if os.path.isfile(candidate):
+        return candidate
+    return None
+
+
+def _detect_py_spy() -> Dict[str, Any]:
+    pkg_version: Optional[str] = None
+    try:
+        pkg_version = importlib.metadata.version("py-spy")
+    except Exception:
+        pkg_version = None
+
+    cli_path = _find_py_spy_executable()
+    if not cli_path and pkg_version is None:
+        return {
+            "installed": False,
+            "available": False,
+            "status": "not_installed",
+            "version": None,
+            "note": 'Install optional profiling extras: pip install -e ".[perf]"',
+        }
+    if not cli_path:
+        return {
+            "installed": True,
+            "available": False,
+            "status": "error",
+            "version": pkg_version,
+            "note": f"Package metadata present ({pkg_version}), but py-spy executable was not found on PATH.",
+        }
+
+    try:
+        proc = subprocess.run(
+            [cli_path, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+    except OSError as exc:
+        return {
+            "installed": True,
+            "available": False,
+            "status": "blocked",
+            "version": pkg_version,
+            "note": (
+                f"Installed ({pkg_version or 'CLI present'}), but OS execution is blocked "
+                f"({exc.__class__.__name__}: {exc}). cProfile/tracemalloc fallback active."
+            ),
+        }
+    except subprocess.SubprocessError as exc:
+        return {
+            "installed": True,
+            "available": False,
+            "status": "error",
+            "version": pkg_version,
+            "note": f"py-spy version check failed: {exc}",
+        }
+
+    if proc.returncode != 0:
+        err_msg = (proc.stderr or proc.stdout or "").strip()
+        status = "blocked" if "policy" in err_msg.lower() or "access" in err_msg.lower() else "error"
+        return {
+            "installed": True,
+            "available": False,
+            "status": status,
+            "version": pkg_version,
+            "note": f"py-spy exited with code {proc.returncode}" + (f": {err_msg}" if err_msg else "."),
+        }
+
+    out = (proc.stdout or "").strip()
+    parsed_ver = out.split()[-1] if out else pkg_version
+    resolved_ver = parsed_ver or pkg_version
+    if os.name == "nt":
+        return {
+            "installed": True,
+            "available": True,
+            "status": "limited",
+            "version": resolved_ver,
+            "note": (
+                "CLI verified on Windows; external PID sampling may require elevated privileges. "
+                "cProfile/tracemalloc remain primary."
+            ),
+        }
+    return {
+        "installed": True,
+        "available": True,
+        "status": "ready",
+        "version": resolved_ver,
+        "note": "CLI verified and ready for sampling profiling.",
+    }
+
+
+def detect_profiling_tools() -> Dict[str, Any]:
+    """Detects Python and external profiling tools without fabricating runtime availability."""
+    pytest_bench_detail = _detect_pytest_benchmark()
+    py_spy_detail = _detect_py_spy()
+    details = {
+        "cProfile": {
+            "installed": True,
+            "available": True,
+            "status": "ready",
+            "version": platform.python_version(),
+            "note": "Python stdlib deterministic profiler active.",
+        },
+        "tracemalloc": {
+            "installed": True,
+            "available": True,
+            "status": "ready",
+            "version": platform.python_version(),
+            "note": "Python stdlib memory allocation tracker active.",
+        },
+        "psutil": {
+            "installed": True,
+            "available": True,
+            "status": "ready",
+            "version": _pkg_version("psutil"),
+            "note": "Process RSS and CPU telemetry active.",
+        },
+        "pytest_benchmark": pytest_bench_detail,
+        "py_spy": py_spy_detail,
+    }
+    bool_map = {k: bool(v["available"]) for k, v in details.items()}
+    return {"flags": bool_map, "details": details}
+
+
 def collect_system_environment() -> Dict[str, Any]:
     """Collects reproducible hardware, OS, Python, and profiling library metadata."""
     vm = psutil.virtual_memory()
+    profiling = detect_profiling_tools()
     return {
         "os": platform.platform(),
         "python_version": platform.python_version(),
@@ -70,15 +241,11 @@ def collect_system_environment() -> Dict[str, Any]:
             "xgboost": _pkg_version("xgboost"),
             "torch": _pkg_version("torch"),
             "psutil": _pkg_version("psutil"),
+            "pytest_benchmark": _pkg_version("pytest-benchmark"),
+            "py_spy": _pkg_version("py-spy"),
         },
-        "profiling_tools": {
-            "cProfile": True,
-            "tracemalloc": True,
-            "psutil": True,
-            "pytest_benchmark": importlib.util.find_spec("pytest-benchmark") is not None
-            or importlib.util.find_spec("pytest_benchmark") is not None,
-            "py_spy": importlib.util.find_spec("py_spy") is not None,
-        },
+        "profiling_tools": profiling["flags"],
+        "profiling_tool_details": profiling["details"],
     }
 
 

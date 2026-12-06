@@ -5,7 +5,10 @@ CPU & memory profiling, O(N+M) news optimization exact mathematical equivalence,
 and reproducible benchmark storage.
 """
 
+import importlib.metadata
+import subprocess
 import unittest
+from unittest.mock import patch
 import numpy as np
 
 from src.features.news_features import (
@@ -112,3 +115,58 @@ class TestPerformanceLab(unittest.TestCase):
         stored = self.storage.list_benchmarks(category="full_suite")
         self.assertEqual(len(stored), 1)
         self.assertEqual(stored[0]["benchmark_id"], report["benchmark_id"])
+
+    def test_profiling_tool_detection_ready_missing_and_blocked(self):
+        env = collect_system_environment()
+        self.assertIn("profiling_tools", env)
+        self.assertIn("profiling_tool_details", env)
+        for key in ("cProfile", "tracemalloc", "psutil", "pytest_benchmark", "py_spy"):
+            self.assertIn(key, env["profiling_tools"])
+            self.assertIn(key, env["profiling_tool_details"])
+            self.assertIn(
+                env["profiling_tool_details"][key]["status"],
+                {"ready", "limited", "blocked", "error", "not_installed"},
+            )
+
+        # Missing optional packages -> clean not_installed without crashing
+        with (
+            patch("importlib.metadata.version", side_effect=importlib.metadata.PackageNotFoundError("missing")),
+            patch("shutil.which", return_value=None),
+            patch("os.path.isfile", return_value=False),
+            patch.dict("sys.modules", {"pytest_benchmark": None}),
+        ):
+            missing_env = collect_system_environment()
+            self.assertFalse(missing_env["profiling_tools"]["pytest_benchmark"])
+            self.assertEqual(missing_env["profiling_tool_details"]["pytest_benchmark"]["status"], "not_installed")
+            self.assertFalse(missing_env["profiling_tools"]["py_spy"])
+            self.assertEqual(missing_env["profiling_tool_details"]["py_spy"]["status"], "not_installed")
+
+        # POSIX py-spy ready vs Windows py-spy limited vs OS-blocked OSError
+        completed_proc = subprocess.CompletedProcess(args=["py-spy", "--version"], returncode=0, stdout="py-spy 0.4.4\n", stderr="")
+        with (
+            patch("shutil.which", return_value="/usr/local/bin/py-spy"),
+            patch("subprocess.run", return_value=completed_proc),
+            patch("src.quant_labs.performance.profiler.os.name", "posix"),
+        ):
+            posix_env = collect_system_environment()
+            self.assertTrue(posix_env["profiling_tools"]["py_spy"])
+            self.assertEqual(posix_env["profiling_tool_details"]["py_spy"]["status"], "ready")
+            self.assertEqual(posix_env["profiling_tool_details"]["py_spy"]["version"], "0.4.4")
+
+        with (
+            patch("shutil.which", return_value="C:\\venv\\Scripts\\py-spy.exe"),
+            patch("subprocess.run", return_value=completed_proc),
+            patch("src.quant_labs.performance.profiler.os.name", "nt"),
+        ):
+            win_env = collect_system_environment()
+            self.assertTrue(win_env["profiling_tools"]["py_spy"])
+            self.assertEqual(win_env["profiling_tool_details"]["py_spy"]["status"], "limited")
+
+        with (
+            patch("shutil.which", return_value="C:\\venv\\Scripts\\py-spy.exe"),
+            patch("subprocess.run", side_effect=OSError(4551, "An Application Control policy has blocked this file")),
+        ):
+            blocked_env = collect_system_environment()
+            self.assertFalse(blocked_env["profiling_tools"]["py_spy"])
+            self.assertTrue(blocked_env["profiling_tool_details"]["py_spy"]["installed"])
+            self.assertEqual(blocked_env["profiling_tool_details"]["py_spy"]["status"], "blocked")
