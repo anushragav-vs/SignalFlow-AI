@@ -134,6 +134,9 @@ class ResearchWalkForwardEngine:
         window_summaries: List[Dict[str, Any]] = []
 
         skipped_reasons: List[str] = []
+        last_cv_model = None
+        last_cv_val_X: Optional[np.ndarray] = None
+        last_cv_val_y_return: Optional[np.ndarray] = None
         for win_id, (tr_idx, te_idx) in enumerate(cv_windows, start=1):
             res_w = self._evaluate_single_split(
                 X=X,
@@ -159,6 +162,10 @@ class ResearchWalkForwardEngine:
             cv_true_ret.extend(res_w["true_ret"])
             cv_true_dir.extend(res_w["true_dir"])
             cv_true_p.extend(res_w["true_p"])
+
+            last_cv_model = res_w["model"]
+            last_cv_val_X = res_w["X_eval"]
+            last_cv_val_y_return = np.asarray(res_w["true_ret"], dtype=float)
 
             window_summaries.append({
                 "window_id": win_id,
@@ -239,6 +246,9 @@ class ResearchWalkForwardEngine:
             "holdout_metrics": holdout_report,
             "fitted_model": last_fitted_model,
             "fitted_scaler": last_scaler,
+            "cv_fitted_model": last_cv_model,
+            "cv_val_X": last_cv_val_X,
+            "cv_val_y_return": last_cv_val_y_return,
         }
 
     def _evaluate_single_split(
@@ -320,6 +330,7 @@ class ResearchWalkForwardEngine:
             "tau": tau,
             "model": model,
             "scaler": scaler,
+            "X_eval": X_eval,
             "pred_ret": pred_ret,
             "pred_dir": pred_dir,
             "probs": probs,

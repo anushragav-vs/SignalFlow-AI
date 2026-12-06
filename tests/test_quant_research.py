@@ -6,7 +6,10 @@ ablation feature-groups A-E, explainability, and reproducible experiment trackin
 """
 
 from datetime import datetime, timedelta, timezone
+import tempfile
+import os
 import unittest
+from unittest.mock import patch
 import numpy as np
 
 from src.forex_data.base import ForexCandle
@@ -20,6 +23,7 @@ from src.quant_labs.research import (
     build_research_model,
 )
 from src.quant_labs.research.experiment_tracker import compute_dataset_version
+from src.quant_labs.service import QuantLabsService
 from src.quant_labs.storage import QuantLabsStorage
 
 
@@ -206,3 +210,143 @@ class TestQuantResearchLab(unittest.TestCase):
         self.assertTrue(exp_xgb["supported"])
         self.assertGreater(len(exp_xgb["top_features"]), 0)
         self.assertIn("disclaimer", exp_xgb)
+
+    def test_explainability_all_models_normalization_and_edge_cases(self):
+        explainer = FeatureExplainabilityEngine()
+        rng = np.random.default_rng(7)
+        feature_names = FEATURE_GROUPS["A_tech_only"]["columns"]
+
+        # 1. Tree models: RandomForest, XGBoost, LightGBM produce distinct method labels,
+        # sorted importance_pct summing ~100%
+        X_tree = rng.normal(size=(50, len(feature_names))).astype(np.float32)
+        y_tree = (0.002 * X_tree[:, 0] - 0.001 * X_tree[:, 1] + rng.normal(0.0, 0.0002, size=50)).astype(np.float32)
+        y_dir_tree = np.where(y_tree > 0.0002, 1, np.where(y_tree < -0.0002, -1, 0))
+
+        expected_methods = {
+            "random_forest": "random_forest_impurity_importance",
+            "xgboost": "xgboost_gain_importance",
+            "lightgbm": "lightgbm_split_importance",
+        }
+        for model_key, expected_method in expected_methods.items():
+            mdl = build_research_model(model_key, "EUR/USD", "15m").fit(X_tree, y_tree, y_dir_tree)
+            exp = explainer.explain_model(
+                mdl,
+                feature_names,
+                top_k=len(feature_names),
+                dataset_version="ds_test_001",
+            )
+            self.assertTrue(exp["supported"], msg=f"{model_key} explainability unexpectedly unsupported")
+            self.assertEqual(exp["schema_version"], 2)
+            self.assertEqual(exp["status_category"], "supported")
+            self.assertEqual(exp["method"], expected_method)
+            self.assertEqual(exp["dataset_version"], "ds_test_001")
+            pcts = [item["importance_pct"] for item in exp["top_features"]]
+            self.assertEqual(pcts, sorted(pcts, reverse=True))
+            self.assertAlmostEqual(sum(pcts), 100.0, delta=0.5)
+
+        # 2. SequenceLSTMForecaster uses validation permutation importance when X_val is provided
+        X_lstm = rng.normal(size=(75, len(feature_names))).astype(np.float32)
+        y_lstm = (0.003 * X_lstm[:, 0] + rng.normal(0.0, 0.0001, size=75)).astype(np.float32)
+        y_dir_lstm = np.where(y_lstm > 0.0002, 1, np.where(y_lstm < -0.0002, -1, 0))
+        lstm = build_research_model("lstm", "EUR/USD", "15m").fit(X_lstm[:62], y_lstm[:62], y_dir_lstm[:62])
+        self.assertTrue(lstm.is_fitted)
+
+        exp_lstm = explainer.explain_model(
+            lstm,
+            feature_names,
+            X_val=X_lstm[62:],
+            y_val_return=y_lstm[62:],
+            top_k=len(feature_names),
+            dataset_version="ds_lstm_001",
+        )
+        self.assertTrue(exp_lstm["supported"])
+        self.assertEqual(exp_lstm["method"], "validation_permutation_importance")
+        self.assertEqual(exp_lstm["model_name"], "LSTM")
+        self.assertAlmostEqual(sum(item["importance_pct"] for item in exp_lstm["top_features"]), 100.0, delta=0.5)
+
+        # Missing validation data on LSTM -> honest unavailable_data (no fake weights)
+        exp_lstm_no_val = explainer.explain_model(lstm, feature_names)
+        self.assertFalse(exp_lstm_no_val["supported"])
+        self.assertEqual(exp_lstm_no_val["status_category"], "unavailable_data")
+
+        # 3. NaiveBaseline -> explicit unsupported_model without fabricated scores
+        naive = build_research_model("naive_baseline", "EUR/USD", "15m").fit(X_tree, y_tree, y_dir_tree)
+        exp_naive = explainer.explain_model(naive, feature_names)
+        self.assertFalse(exp_naive["supported"])
+        self.assertEqual(exp_naive["status_category"], "unsupported_model")
+        self.assertNotIn("top_features", exp_naive)
+
+        # 4. NaN / Inf / negative / zero-sum safety & error handling
+        class _DummyNaNModel:
+            model_name = "DummyTree"
+            is_fitted = True
+
+            def get_feature_importances(self):
+                arr = np.zeros(len(feature_names), dtype=float)
+                arr[0] = np.nan
+                arr[1] = np.inf
+                arr[2] = -3.0
+                arr[3] = 1.0
+                return arr
+
+        exp_sanitized = explainer.explain_model(_DummyNaNModel(), feature_names)
+        self.assertTrue(exp_sanitized["supported"])
+        self.assertTrue(all(np.isfinite(item["importance"]) for item in exp_sanitized["top_features"]))
+        self.assertEqual(exp_sanitized["top_features"][0]["feature"], feature_names[2])
+
+        class _ZeroModel:
+            model_name = "DummyZero"
+            is_fitted = True
+
+            def get_feature_importances(self):
+                return np.zeros(len(feature_names), dtype=float)
+
+        exp_zero = explainer.explain_model(_ZeroModel(), feature_names)
+        self.assertFalse(exp_zero["supported"])
+        self.assertEqual(exp_zero["status_category"], "unavailable_data")
+
+        class _BrokenModel:
+            model_name = "DummyBroken"
+            is_fitted = True
+
+            def get_feature_importances(self):
+                raise RuntimeError("boom")
+
+        exp_err = explainer.explain_model(_BrokenModel(), feature_names)
+        self.assertFalse(exp_err["supported"])
+        self.assertEqual(exp_err["status_category"], "calculation_error")
+
+    def test_comparison_runner_populates_lstm_explainability_and_service_reuses_v2(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_dir:
+            db_path = os.path.join(tmp_dir, "quant_research_test.db")
+            service = QuantLabsService(db_path=db_path)
+            candles = _make_candles(160)
+            signals = _make_signals(datetime(2026, 11, 1, 0, 0, tzinfo=timezone.utc))
+            service.candle_store.save_candles(candles)
+
+            result = service.comparison_runner.run_comparison(
+                candles=candles,
+                symbol="EUR/USD",
+                timeframe="15m",
+                raw_signals=signals,
+                persist=True,
+            )
+            by_name = {c["model_name"]: c for c in result["comparisons"]}
+            self.assertEqual(by_name["NaiveBaseline"]["explainability"]["supported"], False)
+            self.assertEqual(by_name["NaiveBaseline"]["explainability"]["status_category"], "unsupported_model")
+            for name in ("RandomForest", "XGBoost", "LightGBM", "LSTM"):
+                self.assertEqual(by_name[name]["status"], "completed", msg=f"{name} did not complete")
+                exp = by_name[name]["explainability"]
+                self.assertTrue(exp["supported"], msg=f"{name} missing explainability: {exp}")
+                self.assertEqual(exp["schema_version"], 2)
+                self.assertEqual(exp["model_name"], name)
+                self.assertEqual(exp["dataset_version"], result["dataset_version"])
+                self.assertGreater(len(exp.get("top_features", [])), 0)
+
+            self.assertEqual(by_name["LSTM"]["explainability"]["method"], "validation_permutation_importance")
+
+            # Subsequent get_model_comparisons must reuse v2 persisted experiments without retraining
+            with patch.object(service.comparison_runner, "run_comparison", side_effect=AssertionError("Should reuse cache")):
+                cached = service.get_model_comparisons(symbol="EUR/USD", timeframe="15m")
+                self.assertEqual(cached["source"], "persisted")
+                self.assertEqual(cached["dataset_version"], result["dataset_version"])
