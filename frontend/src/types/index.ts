@@ -1026,3 +1026,262 @@ export interface EventStudyEventsResponse {
   count: number;
   events: EventStudyObservation[];
 }
+
+// Market Regime Detection & Conditional Signal Analysis Types
+export type MarketRegimeType = 'TRENDING' | 'RANGING' | 'HIGH_VOLATILITY' | 'LOW_VOLATILITY';
+export type RegimeTimeframe = '5m' | '15m' | '1h' | '4h' | '1D';
+
+export interface RegimeFeaturesSnapshot {
+  timestamp: string;
+  bar_close_timestamp: string;
+  adx: number | null;
+  plus_di: number | null;
+  minus_di: number | null;
+  atr: number | null;
+  atr_norm: number | null;
+  realized_vol: number | null;
+  ma_slope: number | null;
+  ma_slope_norm: number | null;
+  efficiency_ratio: number | null;
+  vol_percentile: number | null;
+  vol_ratio_to_median: number | null;
+  has_preceding_gap: boolean;
+}
+
+export interface RegimeDistributionItem {
+  regime: MarketRegimeType;
+  regime_label: string;
+  bar_count: number;
+  interval_count: number;
+  pct_time: number;
+  total_duration_minutes: number;
+  avg_duration_minutes: number;
+}
+
+export interface RegimeIntervalItem {
+  symbol: string;
+  timeframe: string;
+  asset_class: string;
+  regime: MarketRegimeType;
+  start_timestamp: string;
+  end_timestamp: string;
+  duration_minutes: number;
+  bar_count: number;
+  mean_adx: number | null;
+  mean_atr_norm: number | null;
+  mean_realized_vol: number | null;
+  mean_efficiency_ratio: number | null;
+  mean_vol_percentile: number | null;
+}
+
+export interface RegimeTransitionItem {
+  from_regime: MarketRegimeType;
+  to_regime: MarketRegimeType;
+  transition_count: number;
+  transition_probability: number;
+}
+
+export interface MarketRegimeTimelineResponse {
+  symbol: string;
+  display_name: string;
+  asset_class: string;
+  trading_calendar: string;
+  timeframe: string;
+  calculated_at: string;
+  status: 'completed' | 'insufficient_data' | string;
+  filtered?: boolean;
+  candle_count: number;
+  classified_bar_count: number;
+  warmup_bars: number;
+  incomplete_skipped: number;
+  gap_count: number;
+  coverage_start?: string | null;
+  coverage_end?: string | null;
+  current_regime?: MarketRegimeType | null;
+  current_regime_label?: string | null;
+  current_bar_timestamp?: string | null;
+  current_features?: RegimeFeaturesSnapshot | null;
+  distribution: RegimeDistributionItem[];
+  intervals: RegimeIntervalItem[];
+  total_transitions: number;
+  transitions: RegimeTransitionItem[];
+  transition_matrix: Record<string, Record<string, number>>;
+  data_warnings: string[];
+}
+
+export interface MarketRegimeDistributionResponse {
+  scope: 'instrument' | 'universe';
+  timeframe: string;
+  symbol?: string;
+  status?: string;
+  active_universe_count?: number;
+  covered_instruments_count?: number;
+  total_classified_bars?: number;
+  aggregate_distribution?: Array<{
+    regime: MarketRegimeType;
+    regime_label: string;
+    bar_count: number;
+    interval_count: number;
+    pct_time: number;
+    total_duration_minutes: number;
+  }>;
+  instruments?: Array<{
+    symbol: string;
+    display_name: string;
+    asset_class: string;
+    status: string;
+    current_regime?: MarketRegimeType | null;
+    candle_count: number;
+    classified_bar_count: number;
+    total_transitions: number;
+    coverage_start?: string | null;
+    coverage_end?: string | null;
+    pct_by_regime: Record<string, number>;
+    data_warnings: string[];
+  }>;
+  distribution?: RegimeDistributionItem[];
+  transition_matrix?: Record<string, Record<string, number>>;
+  data_warnings?: string[];
+}
+
+export interface ConditionalBreakdownItem {
+  slice_key: string;
+  slice_label: string;
+  regime: string;
+  sentiment?: string | null;
+  event_count: number;
+  independent_events: number;
+  valid_observations: number;
+  missing_data_count: number;
+  overlapping_cluster_count: number;
+  effective_sample_size: number;
+  mean_actual_return: number | null;
+  mean_benchmark_return: number | null;
+  mean_abnormal_return: number | null;
+  median_abnormal_return: number | null;
+  cumulative_abnormal_return: number | null;
+  win_rate: number | null;
+  directional_accuracy: number | null;
+  false_positive_rate: number | null;
+  signal_consistency: number | null;
+  ci_95_lower: number | null;
+  ci_95_upper: number | null;
+  p_value_ttest: number | null;
+  cluster_adjusted_p_value: number | null;
+  holm_adjusted_p_value: number | null;
+  tests_in_family: number;
+  conclusion_tier: EventConclusionTier;
+  significance_status: string;
+  is_statistically_significant: boolean;
+}
+
+export interface ConditionalEventItem {
+  event_key: string;
+  signal_id: number;
+  canonical_symbol: string;
+  asset_class: string;
+  headline: string;
+  sentiment: 'Bullish' | 'Bearish' | 'Neutral';
+  confidence: number;
+  confidence_bucket: string;
+  publisher: string;
+  event_category?: string | null;
+  event_group_id: string;
+  is_primary_in_group: boolean;
+  published_timestamp: string;
+  event_timestamp: string;
+  timestamp_source: string;
+  event_window: EventWindow;
+  candle_timeframe: string;
+  pre_event_regime: string;
+  previous_regime?: string | null;
+  regime_transition_recent: boolean;
+  regime_timeframe: string;
+  regime_bar_timestamp?: string | null;
+  regime_bar_close_timestamp?: string | null;
+  regime_lag_minutes?: number | null;
+  regime_adx?: number | null;
+  regime_atr_norm?: number | null;
+  regime_realized_vol?: number | null;
+  regime_ma_slope_norm?: number | null;
+  regime_efficiency_ratio?: number | null;
+  regime_vol_percentile?: number | null;
+  regime_status: string;
+  entry_timestamp?: string | null;
+  exit_timestamp?: string | null;
+  entry_price?: number | null;
+  exit_price?: number | null;
+  session_status: string;
+  actual_return?: number | null;
+  benchmark_symbol?: string | null;
+  benchmark_methodology: EventBenchmarkMethodology;
+  benchmark_return?: number | null;
+  abnormal_return?: number | null;
+  direction_correct?: boolean | null;
+  false_positive?: boolean | null;
+  data_status: string;
+  notes?: string | null;
+}
+
+export interface ConditionalRegimeOverviewResponse {
+  has_run: boolean;
+  filtered?: boolean;
+  run_id?: string;
+  status: string;
+  message?: string;
+  created_at?: string;
+  completed_at?: string | null;
+  error_message?: string | null;
+  config?: {
+    symbols?: string[] | null;
+    windows: EventWindow[];
+    sentiments: string[];
+    regime_timeframe: string;
+    min_confidence: number;
+    start_date?: string | null;
+    end_date?: string | null;
+    benchmark_methodology: EventBenchmarkMethodology;
+  };
+  overall_summary?: EventStudyStatisticalSummary;
+  window_summaries?: Record<string, EventStudyStatisticalSummary>;
+  regime_summaries?: ConditionalBreakdownItem[];
+  conditional_matrix?: ConditionalBreakdownItem[];
+  instrument_regime_summaries?: ConditionalBreakdownItem[];
+  transition_conditioned_summaries?: ConditionalBreakdownItem[];
+  transition_statistics?: {
+    reference_window?: string | null;
+    total_primary_events?: number;
+    regime_assigned_events?: number;
+    unassigned_regime_events?: number;
+    recent_transition_events?: number;
+    stable_regime_events?: number;
+    events_by_regime?: Record<string, number>;
+    recent_transition_paths?: Record<string, number>;
+  };
+  regime_coverage_summary?: {
+    regime_timeframe?: string;
+    instruments?: Record<string, any>;
+  };
+  universe_coverage?: {
+    active_universe_count: number;
+    instruments_with_events: string[];
+    instruments_with_valid_returns: string[];
+    raw_matched_events: number;
+    independent_events: number;
+  };
+  methodology?: Record<string, string>;
+  limitations?: string[];
+  recent_runs?: Array<{
+    run_id: string;
+    status: string;
+    created_at: string;
+    completed_at?: string | null;
+    independent_events?: number;
+  }>;
+}
+
+export interface ConditionalRegimeEventsResponse {
+  run_id: string | null;
+  count: number;
+  events: ConditionalEventItem[];
+}

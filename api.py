@@ -36,6 +36,7 @@ from src.alerts import AlertEngine
 from src.prediction_service import ForexPredictionService
 from src.quant_labs.service import QuantLabsService
 from src.event_study import EventStudyRunConfig, EventStudyService
+from src.market_regime import ConditionalAnalysisConfig, MarketRegimeService
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("signalflow-api")
@@ -89,6 +90,11 @@ prediction_service = ForexPredictionService(database=db)
 market_service = MarketTickerService(candle_store=prediction_service.data_manager.store)
 quant_labs_service = QuantLabsService()
 event_study_service = EventStudyService(
+    db=db,
+    candle_store=prediction_service.data_manager.store,
+    registry=market_universe_registry,
+)
+market_regime_service = MarketRegimeService(
     db=db,
     candle_store=prediction_service.data_manager.store,
     registry=market_universe_registry,
@@ -1391,6 +1397,193 @@ def get_event_study_run_status(run_id: str = Path(...)) -> Dict[str, Any]:
     if res is None:
         raise HTTPException(status_code=404, detail=f"Event study run '{run_id}' not found.")
     return res.model_dump()
+
+
+# -----------------------------------------------------------------------------
+# Market Regime Detection & Conditional Signal Analysis Endpoints
+# -----------------------------------------------------------------------------
+class RunConditionalRegimeRequest(BaseModel):
+    symbols: Optional[List[str]] = None
+    windows: List[str] = Field(default_factory=lambda: ["15m", "1h", "1d", "5d"])
+    sentiments: List[str] = Field(default_factory=lambda: ["Bullish", "Bearish", "Neutral"])
+    regime_timeframe: str = Field(default="1h")
+    min_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    benchmark_methodology: str = Field(default="category_benchmark")
+    deduplicate_events: bool = Field(default=True)
+    dedup_overlap_hours: float = Field(default=24.0, ge=1.0, le=168.0)
+    include_inferred_tickers: bool = Field(default=True)
+    refresh_market_data: bool = Field(default=False)
+    max_regime_lag_hours: float = Field(default=96.0, ge=1.0, le=720.0)
+    transition_lookback_hours: float = Field(default=24.0, ge=1.0, le=168.0)
+    async_mode: bool = Field(default=True)
+
+
+@app.get("/api/market-regime/current/{symbol:path}")
+def get_market_regime_current(
+    symbol: str = Path(...),
+    timeframe: str = Query(default="1h"),
+    refresh: bool = Query(default=False),
+) -> Dict[str, Any]:
+    """Returns latest causal Market Regime & technical indicator snapshot for an active instrument."""
+    tf = timeframe if isinstance(timeframe, str) else "1h"
+    ref = refresh if isinstance(refresh, bool) else False
+    try:
+        return market_regime_service.get_current_regime(symbol=symbol, timeframe=tf, refresh=ref)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/market-regime/timeline/{symbol:path}")
+def get_market_regime_timeline(
+    symbol: str = Path(...),
+    timeframe: str = Query(default="1h"),
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    recalculate: bool = Query(default=False),
+    refresh: bool = Query(default=False),
+) -> Dict[str, Any]:
+    """Returns historical regime timeline intervals, durations, transitions, and coverage."""
+    tf = timeframe if isinstance(timeframe, str) else "1h"
+    recalc = recalculate if isinstance(recalculate, bool) else False
+    ref = refresh if isinstance(refresh, bool) else False
+    try:
+        return market_regime_service.get_timeline(
+            symbol=symbol,
+            timeframe=tf,
+            start_date=start_date,
+            end_date=end_date,
+            recalculate=recalc,
+            refresh=ref,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/market-regime/distribution")
+def get_market_regime_distribution(
+    symbol: Optional[str] = None,
+    timeframe: str = Query(default="1h"),
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    recalculate: bool = Query(default=False),
+) -> Dict[str, Any]:
+    """Returns historical regime time distribution for one symbol or the full 24-instrument universe."""
+    tf = timeframe if isinstance(timeframe, str) else "1h"
+    recalc = recalculate if isinstance(recalculate, bool) else False
+    try:
+        return market_regime_service.get_distribution(
+            symbol=symbol,
+            timeframe=tf,
+            start_date=start_date,
+            end_date=end_date,
+            recalculate=recalc,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/market-regime/conditional/run")
+def post_market_regime_conditional_run(
+    req: RunConditionalRegimeRequest = RunConditionalRegimeRequest(),
+) -> Dict[str, Any]:
+    """Runs conditional Event Study analysis stratified strictly by pre-event market regime."""
+    try:
+        cfg = ConditionalAnalysisConfig(
+            symbols=req.symbols,
+            windows=req.windows,  # type: ignore[arg-type]
+            sentiments=req.sentiments,  # type: ignore[arg-type]
+            regime_timeframe=req.regime_timeframe,
+            min_confidence=req.min_confidence,
+            start_date=req.start_date,
+            end_date=req.end_date,
+            benchmark_methodology=req.benchmark_methodology,  # type: ignore[arg-type]
+            deduplicate_events=req.deduplicate_events,
+            dedup_overlap_hours=req.dedup_overlap_hours,
+            include_inferred_tickers=req.include_inferred_tickers,
+            refresh_market_data=req.refresh_market_data,
+            max_regime_lag_hours=req.max_regime_lag_hours,
+            transition_lookback_hours=req.transition_lookback_hours,
+        )
+        res = market_regime_service.run_conditional_analysis(cfg, async_mode=req.async_mode)
+        return res.model_dump()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/market-regime/conditional/runs")
+def get_market_regime_conditional_runs(
+    limit: int = Query(default=10, ge=1, le=50),
+) -> Dict[str, Any]:
+    """Lists persisted conditional market-regime signal analysis runs."""
+    limit_val = limit if isinstance(limit, int) else 10
+    runs = market_regime_service.list_conditional_runs(limit=limit_val)
+    return {"count": len(runs), "runs": runs}
+
+
+@app.get("/api/market-regime/conditional/runs/{run_id}")
+def get_market_regime_conditional_run_status(run_id: str = Path(...)) -> Dict[str, Any]:
+    """Retrieves status and persisted summaries of a conditional regime analysis run."""
+    res = market_regime_service.get_conditional_run(run_id)
+    if res is None:
+        raise HTTPException(status_code=404, detail=f"Conditional regime analysis run '{run_id}' not found.")
+    return res.model_dump()
+
+
+@app.get("/api/market-regime/conditional/overview")
+def get_market_regime_conditional_overview(
+    run_id: Optional[str] = None,
+    symbol: Optional[str] = None,
+    sentiment: Optional[str] = None,
+    window: Optional[str] = None,
+    regime: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Returns conditional Bullish/Bearish/Neutral signal performance across market regimes."""
+    try:
+        return market_regime_service.get_conditional_overview(
+            run_id=run_id,
+            symbol=symbol,
+            sentiment=sentiment,
+            window=window,
+            regime=regime,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/market-regime/conditional/events")
+def get_market_regime_conditional_events(
+    run_id: Optional[str] = None,
+    symbol: Optional[str] = None,
+    sentiment: Optional[str] = None,
+    window: Optional[str] = None,
+    regime: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    primary_only: bool = False,
+    limit: int = Query(default=200, ge=1, le=1000),
+) -> Dict[str, Any]:
+    """Returns event-level conditional regime associations and realized post-event returns."""
+    limit_val = limit if isinstance(limit, int) else 200
+    try:
+        return market_regime_service.get_conditional_events(
+            run_id=run_id,
+            symbol=symbol,
+            sentiment=sentiment,
+            window=window,
+            regime=regime,
+            start_date=start_date,
+            end_date=end_date,
+            primary_only=primary_only,
+            limit=limit_val,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 if __name__ == "__main__":
