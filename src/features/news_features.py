@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from src.forex_data.base import normalize_forex_symbol
+from src.market_universe.registry import market_universe_registry
 
 logger = logging.getLogger(__name__)
 
@@ -24,12 +25,8 @@ CURRENCY_CENTRAL_BANK_KEYWORDS = {
     "EUR": {"ecb", "lagarde", "eurozone", "european central bank", "euro", "bund"},
     "USD": {"fed", "federal reserve", "powell", "fomc", "treasury", "cpi", "nfp", "dollar"},
     "GBP": {"boe", "bank of england", "bailey", "gilt", "pound", "sterling", "uk inflation"},
-    "JPY": {"boj", "bank of japan", "ueda", "yen", "jgb", "yield curve control"},
-    "AUD": {"rba", "reserve bank of australia", "bullock", "aussie"},
-    "CAD": {"boc", "bank of canada", "macklem", "loonie"},
-    "CHF": {"snb", "swiss national bank", "jordan", "franc"},
-    "NZD": {"rbnz", "reserve bank of new zealand", "kiwi"},
     "XAU": {"gold", "bullion", "precious metal", "safe haven", "xau"},
+    "XAG": {"silver", "precious metal", "bullion", "xag", "industrial metal"},
 }
 
 
@@ -102,26 +99,30 @@ class AlignedNewsSignal:
         return datetime.max.replace(tzinfo=timezone.utc)
 
     def is_relevant_to_instrument(self, symbol: str) -> bool:
-        """Determines if news impacts the target instrument or its currency components."""
+        """Determines if news impacts the target Metal, Forex, or Equity instrument."""
         norm_sym = normalize_forex_symbol(symbol)
         if norm_sym in self.affected_instruments:
             return True
 
-        # Check currencies
-        if "/" in norm_sym:
-            base, quote = norm_sym.split("/")
+        inst = market_universe_registry.get_instrument(norm_sym)
+        if inst and inst.asset_class == "EQUITY":
+            # Direct company name or multi-char ticker match in headline
+            for alias in inst.aliases:
+                low_a = alias.lower().strip()
+                if len(low_a) >= 4 and low_a in self.headline:
+                    return True
+            if f"${norm_sym.lower()}" in self.headline:
+                return True
+            return False
+
+        # Fixed Metal/Forex pair components (e.g. XAUUSD -> XAU/USD, EURUSD -> EUR/USD)
+        if len(norm_sym) == 6 and norm_sym.isalpha():
+            base, quote = norm_sym[:3], norm_sym[3:]
             if base in self.currencies or quote in self.currencies:
                 return True
-
-            # Check keyword heuristics
             base_kw = CURRENCY_CENTRAL_BANK_KEYWORDS.get(base, set())
             quote_kw = CURRENCY_CENTRAL_BANK_KEYWORDS.get(quote, set())
             for kw in base_kw | quote_kw:
-                if kw in self.headline:
-                    return True
-
-        if norm_sym == "XAU/USD":
-            for kw in CURRENCY_CENTRAL_BANK_KEYWORDS["XAU"]:
                 if kw in self.headline:
                     return True
 

@@ -4,6 +4,7 @@ Implements production-grade connectivity to Twelve Data API with rate limiting,
 token-bucket backoff (8 req/min free tier), pagination, and OHLCV parsing.
 """
 
+import re
 import time
 import logging
 from collections import deque
@@ -12,6 +13,7 @@ from typing import Dict, List, Optional, Any
 import requests
 
 from config import config
+from src.market_universe.registry import market_universe_registry
 from src.forex_data.base import (
     BaseForexProvider,
     ForexCandle,
@@ -88,6 +90,10 @@ class TwelveDataProvider(BaseForexProvider):
     def provider_name(self) -> str:
         return "twelvedata"
 
+    @staticmethod
+    def _redact_api_key(text: Any) -> str:
+        return re.sub(r"([?&]apikey=)[^&\s]+", r"\1***", str(text))
+
     def is_available(self) -> bool:
         return bool(self.api_key and self.api_key.strip())
 
@@ -122,27 +128,40 @@ class TwelveDataProvider(BaseForexProvider):
                     logger.warning(f"Twelve Data HTTP 429 Too Many Requests. Backing off for {backoff}s...")
                     time.sleep(backoff)
                 else:
-                    logger.error(f"Twelve Data HTTP {resp.status_code}: {resp.text}")
+                    logger.error(f"Twelve Data HTTP {resp.status_code}: {self._redact_api_key(resp.text)}")
                     if attempt == max_retries - 1:
-                        resp.raise_for_status()
+                        raise RuntimeError(
+                            f"Twelve Data HTTP {resp.status_code} for endpoint '{endpoint}' (credentials redacted)"
+                        )
                     time.sleep(2.0 * (attempt + 1))
             except (requests.RequestException, RuntimeError) as e:
-                logger.warning(f"Twelve Data attempt {attempt + 1}/{max_retries} failed: {e}")
+                safe_err = self._redact_api_key(e)
+                logger.warning(f"Twelve Data attempt {attempt + 1}/{max_retries} failed: {safe_err}")
                 if attempt == max_retries - 1:
-                    raise
+                    raise RuntimeError(safe_err) from None
 
         raise RuntimeError(f"Twelve Data request to {endpoint} failed after {max_retries} retries.")
 
+    def _to_twelvedata_symbol(self, norm_sym: str) -> str:
+        mapped = market_universe_registry.get_provider_symbol(norm_sym, "twelvedata")
+        if mapped:
+            return mapped
+        if norm_sym in ("EURUSD", "GBPUSD", "XAUUSD", "XAGUSD"):
+            return f"{norm_sym[:3]}/{norm_sym[3:]}"
+        return norm_sym.replace("-", ".")
+
     def get_latest_quote(self, symbol: str) -> ForexQuote:
         """
-        Fetches live price / quote for a symbol.
+        Fetches live price / quote for a supported Metal, Forex, or US Equity symbol.
+        Note: Free Twelve Data tier restricts XAG/USD -> fails over to YahooForexProvider (SI=F).
         """
-        norm_sym = normalize_forex_symbol(symbol)
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
+        td_symbol = self._to_twelvedata_symbol(norm_sym)
         asset_class = get_asset_class(norm_sym)
 
         try:
             # Query the detailed quote endpoint
-            data = self._execute_request("quote", {"symbol": norm_sym})
+            data = self._execute_request("quote", {"symbol": td_symbol})
             price = float(data.get("close") or data.get("price") or 0.0)
             bid = float(data.get("bid")) if data.get("bid") is not None else None
             ask = float(data.get("ask")) if data.get("ask") is not None else None
@@ -167,9 +186,9 @@ class TwelveDataProvider(BaseForexProvider):
                 asset_class=asset_class,
             )
         except Exception as e:
-            logger.warning(f"Failed to fetch detailed quote for {norm_sym} from Twelve Data: {e}. Falling back to /price endpoint.")
+            logger.warning(f"Failed to fetch detailed quote for {norm_sym} ({td_symbol}) from Twelve Data: {e}. Trying /price endpoint.")
             # Fallback to simple /price endpoint
-            p_data = self._execute_request("price", {"symbol": norm_sym})
+            p_data = self._execute_request("price", {"symbol": td_symbol})
             price = float(p_data.get("price", 0.0))
             return ForexQuote(
                 symbol=norm_sym,
@@ -190,13 +209,14 @@ class TwelveDataProvider(BaseForexProvider):
         """
         Fetches historical OHLCV candles chronologically (earliest to latest).
         """
-        norm_sym = normalize_forex_symbol(symbol)
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
+        td_symbol = self._to_twelvedata_symbol(norm_sym)
         interval = TWELVE_DATA_INTERVAL_MAP.get(timeframe)
         if not interval:
             raise ValueError(f"Unsupported timeframe '{timeframe}'. Must be one of {list(TWELVE_DATA_INTERVAL_MAP.keys())}")
 
         params: Dict[str, Any] = {
-            "symbol": norm_sym,
+            "symbol": td_symbol,
             "interval": interval,
             "outputsize": min(outputsize, 5000),
             "order": "ASC",  # Order chronologically (earliest to latest)

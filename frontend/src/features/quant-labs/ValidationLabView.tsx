@@ -10,6 +10,7 @@ import {
   Lock,
   RefreshCw,
 } from 'lucide-react';
+import { getPricePrecision } from '../../lib/universe';
 import type { QuantValidationSummaryResponse } from '../../types';
 
 interface ValidationLabViewProps {
@@ -460,10 +461,10 @@ export const ValidationLabView: React.FC<ValidationLabViewProps> = ({
                     <td className="py-2 px-2">{r.prediction_timestamp.replace('T', ' ').substring(0, 19)}</td>
                     <td className="py-2 px-2 text-indigo-300">{r.model_version}</td>
                     <td className="py-2 px-2 font-sans">{r.predicted_direction}</td>
-                    <td className="py-2 px-2 text-right">{r.current_price.toFixed(5)}</td>
-                    <td className="py-2 px-2 text-right">{r.predicted_target_price.toFixed(5)}</td>
+                    <td className="py-2 px-2 text-right">{r.current_price.toFixed(getPricePrecision(r.symbol || audit.symbol))}</td>
+                    <td className="py-2 px-2 text-right">{r.predicted_target_price.toFixed(getPricePrecision(r.symbol || audit.symbol))}</td>
                     <td className="py-2 px-2 text-right">
-                      {r.is_settled && r.realized_price ? r.realized_price.toFixed(5) : 'Pending'}
+                      {r.is_settled && r.realized_price ? r.realized_price.toFixed(getPricePrecision(r.symbol || audit.symbol)) : 'Pending'}
                     </td>
                     <td className="py-2 px-2 text-center font-sans">
                       <span className={`px-2 py-0.5 rounded text-[10px] border ${badgeStyle(r.audit_status)}`}>

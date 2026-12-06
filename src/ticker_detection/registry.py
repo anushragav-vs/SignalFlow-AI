@@ -1,216 +1,131 @@
 """
-SignalFlow AI - Supported Forex Instruments Registry
-Defines the configurable universe of supported forex currency pairs and commodities,
-their base/quote currency decomposition, and symbol normalization helpers.
+SignalFlow AI - Ticker Detection Registry Bridge
+Delegates directly to the centralized MarketUniverseRegistry so Smart Ticker Detection
+always uses the single active 24-instrument universe (XAUUSD, XAGUSD, EURUSD, GBPUSD + Top 20 US Stocks).
 """
 
-from typing import Dict, List, Optional, Set
 from dataclasses import dataclass, field
+from typing import Dict, List, Optional
+
+from src.market_universe.models import UniverseInstrument
+from src.market_universe.registry import (
+    FIXED_INSTRUMENTS,
+    MarketUniverseRegistry,
+    market_universe_registry,
+)
 
 
 @dataclass(frozen=True)
 class InstrumentDefinition:
-    symbol: str  # Standard format e.g. "EUR/USD"
-    base_currency: str  # e.g. "EUR"
-    quote_currency: str  # e.g. "USD"
-    name: str  # e.g. "Euro / US Dollar"
-    category: str  # "major", "cross", "commodity_metal"
-    pip_decimal: int = 4
+    """Backward-compatible projection of UniverseInstrument for legacy callers/tests."""
+
+    symbol: str
+    base_currency: str
+    quote_currency: str
+    name: str
+    category: str
+    pip_decimal: int = 2
     is_active: bool = True
     aliases: List[str] = field(default_factory=list)
+    asset_class: str = "FOREX"
+    exchange: str = "FX"
+    company_name: Optional[str] = None
+    market_cap: Optional[float] = None
+    rank: Optional[int] = None
+
+    @classmethod
+    def from_universe(cls, inst: UniverseInstrument) -> "InstrumentDefinition":
+        cat = "commodity" if inst.asset_class == "METAL" else inst.asset_class.lower()
+        return cls(
+            symbol=inst.symbol,
+            base_currency=inst.base_currency or "",
+            quote_currency=inst.quote_currency,
+            name=inst.display_name,
+            category=cat,
+            pip_decimal=inst.pip_decimal,
+            is_active=inst.is_active,
+            aliases=list(inst.aliases),
+            asset_class=inst.asset_class,
+            exchange=inst.exchange,
+            company_name=inst.company_name,
+            market_cap=inst.market_cap,
+            rank=inst.rank,
+        )
 
 
-# Supported instruments registry as defined in Part 2.1
 DEFAULT_SUPPORTED_INSTRUMENTS: Dict[str, InstrumentDefinition] = {
-    "EUR/USD": InstrumentDefinition(
-        symbol="EUR/USD",
-        base_currency="EUR",
-        quote_currency="USD",
-        name="Euro / US Dollar",
-        category="major",
-        pip_decimal=4,
-        aliases=["EURUSD", "EUR/USD", "Euro Dollar", "Euro versus US Dollar", "EUR-USD", "Fiber"],
-    ),
-    "GBP/USD": InstrumentDefinition(
-        symbol="GBP/USD",
-        base_currency="GBP",
-        quote_currency="USD",
-        name="British Pound / US Dollar",
-        category="major",
-        pip_decimal=4,
-        aliases=["GBPUSD", "GBP/USD", "Cable", "Pound Dollar", "GBP-USD", "Sterling Dollar"],
-    ),
-    "USD/JPY": InstrumentDefinition(
-        symbol="USD/JPY",
-        base_currency="USD",
-        quote_currency="JPY",
-        name="US Dollar / Japanese Yen",
-        category="major",
-        pip_decimal=2,
-        aliases=["USDJPY", "USD/JPY", "Dollar Yen", "USD-JPY", "Gopher"],
-    ),
-    "AUD/USD": InstrumentDefinition(
-        symbol="AUD/USD",
-        base_currency="AUD",
-        quote_currency="USD",
-        name="Australian Dollar / US Dollar",
-        category="major",
-        pip_decimal=4,
-        aliases=["AUDUSD", "AUD/USD", "Aussie Dollar", "Aussie", "AUD-USD"],
-    ),
-    "USD/CAD": InstrumentDefinition(
-        symbol="USD/CAD",
-        base_currency="USD",
-        quote_currency="CAD",
-        name="US Dollar / Canadian Dollar",
-        category="major",
-        pip_decimal=4,
-        aliases=["USDCAD", "USD/CAD", "Dollar Loonie", "Loonie", "USD-CAD"],
-    ),
-    "USD/CHF": InstrumentDefinition(
-        symbol="USD/CHF",
-        base_currency="USD",
-        quote_currency="CHF",
-        name="US Dollar / Swiss Franc",
-        category="major",
-        pip_decimal=4,
-        aliases=["USDCHF", "USD/CHF", "Dollar Swiss", "Swissie", "USD-CHF"],
-    ),
-    "NZD/USD": InstrumentDefinition(
-        symbol="NZD/USD",
-        base_currency="NZD",
-        quote_currency="USD",
-        name="New Zealand Dollar / US Dollar",
-        category="major",
-        pip_decimal=4,
-        aliases=["NZDUSD", "NZD/USD", "Kiwi Dollar", "Kiwi", "NZD-USD"],
-    ),
-    "EUR/GBP": InstrumentDefinition(
-        symbol="EUR/GBP",
-        base_currency="EUR",
-        quote_currency="GBP",
-        name="Euro / British Pound",
-        category="cross",
-        pip_decimal=4,
-        aliases=["EURGBP", "EUR/GBP", "Euro Sterling", "EUR-GBP", "Chunnel"],
-    ),
-    "EUR/JPY": InstrumentDefinition(
-        symbol="EUR/JPY",
-        base_currency="EUR",
-        quote_currency="JPY",
-        name="Euro / Japanese Yen",
-        category="cross",
-        pip_decimal=2,
-        aliases=["EURJPY", "EUR/JPY", "Euro Yen", "EUR-JPY", "Eppy"],
-    ),
-    "GBP/JPY": InstrumentDefinition(
-        symbol="GBP/JPY",
-        base_currency="GBP",
-        quote_currency="JPY",
-        name="British Pound / Japanese Yen",
-        category="cross",
-        pip_decimal=2,
-        aliases=["GBPJPY", "GBP/JPY", "Pound Yen", "GBP-JPY", "Guppy", "Geppy"],
-    ),
-    "AUD/JPY": InstrumentDefinition(
-        symbol="AUD/JPY",
-        base_currency="AUD",
-        quote_currency="JPY",
-        name="Australian Dollar / Japanese Yen",
-        category="cross",
-        pip_decimal=2,
-        aliases=["AUDJPY", "AUD/JPY", "Aussie Yen", "AUD-JPY"],
-    ),
-    "XAU/USD": InstrumentDefinition(
-        symbol="XAU/USD",
-        base_currency="XAU",
-        quote_currency="USD",
-        name="Gold / US Dollar",
-        category="commodity_metal",
-        pip_decimal=2,
-        aliases=["XAUUSD", "XAU/USD", "Gold Dollar", "Spot Gold", "Gold Spot", "XAU-USD"],
-    ),
+    sym: InstrumentDefinition.from_universe(inst) for sym, inst in FIXED_INSTRUMENTS.items()
 }
 
 
 class InstrumentRegistry:
     """
-    Configurable registry for supported forex instruments and related commodities.
-    Enforces validation against unsupported or fabricated symbols.
+    Compatibility facade over the centralized MarketUniverseRegistry.
+    When constructed without arguments, wraps the global market_universe_registry singleton;
+    when supplied an explicit instrument dict, initializes an isolated MarketUniverseRegistry
+    while still keeping dynamic registration isolated for unit tests.
     """
 
-    def __init__(self, instruments: Optional[Dict[str, InstrumentDefinition]] = None):
-        self._registry: Dict[str, InstrumentDefinition] = (
-            instruments.copy() if instruments else DEFAULT_SUPPORTED_INSTRUMENTS.copy()
-        )
-        self._symbol_lookup: Dict[str, str] = {}
-        self._build_lookup_cache()
+    def __init__(
+        self,
+        instruments: Optional[Dict[str, InstrumentDefinition]] = None,
+        universe_registry: Optional[MarketUniverseRegistry] = None,
+    ):
+        if universe_registry is not None:
+            self._universe = universe_registry
+        elif instruments is None:
+            self._universe = market_universe_registry
+        else:
+            converted = {
+                sym: UniverseInstrument(
+                    symbol=d.symbol,
+                    display_name=d.name,
+                    asset_class=(
+                        "METAL"
+                        if d.category == "commodity" or d.asset_class == "METAL"
+                        else ("EQUITY" if d.category == "equity" or d.asset_class == "EQUITY" else "FOREX")
+                    ),
+                    exchange=d.exchange,
+                    base_currency=d.base_currency or None,
+                    quote_currency=d.quote_currency or "USD",
+                    company_name=d.company_name,
+                    aliases=list(d.aliases),
+                    is_active=d.is_active,
+                    is_fixed=d.asset_class != "EQUITY",
+                    pip_decimal=d.pip_decimal,
+                    pip_size=0.0001 if d.pip_decimal == 4 else 0.01,
+                    market_cap=d.market_cap,
+                    rank=d.rank,
+                )
+                for sym, d in instruments.items()
+            }
+            self._universe = MarketUniverseRegistry(fixed_instruments=converted)
 
-    def _build_lookup_cache(self):
-        self._symbol_lookup.clear()
-        for canonical, item in self._registry.items():
-            if not item.is_active:
-                continue
-            # Self and normalized
-            clean_canonical = canonical.upper().replace(" ", "")
-            self._symbol_lookup[clean_canonical] = canonical
-            self._symbol_lookup[clean_canonical.replace("/", "")] = canonical
-            self._symbol_lookup[clean_canonical.replace("/", "-")] = canonical
-
-            for alias in item.aliases:
-                clean_alias = alias.upper().strip()
-                self._symbol_lookup[clean_alias] = canonical
-                self._symbol_lookup[clean_alias.replace(" ", "")] = canonical
-                self._symbol_lookup[clean_alias.replace("/", "")] = canonical
-                self._symbol_lookup[clean_alias.replace("-", "")] = canonical
+    @property
+    def universe(self) -> MarketUniverseRegistry:
+        return self._universe
 
     def is_supported(self, symbol: str) -> bool:
-        """Check if a symbol (or alias) is supported by the registry."""
-        if not symbol:
-            return False
-        clean = symbol.upper().strip()
-        return clean in self._symbol_lookup or symbol in self._registry
+        return self._universe.is_supported(symbol)
 
     def normalize_symbol(self, symbol: str) -> Optional[str]:
-        """
-        Normalizes any supported alias or variant (e.g. 'EURUSD', 'Cable', 'euro dollar')
-        to canonical registry format ('EUR/USD'). Returns None if unsupported.
-        """
-        if not symbol:
-            return None
-        clean = symbol.upper().strip()
-        if clean in self._symbol_lookup:
-            return self._symbol_lookup[clean]
-        clean_no_slash = clean.replace("/", "").replace("-", "").replace(" ", "")
-        if clean_no_slash in self._symbol_lookup:
-            return self._symbol_lookup[clean_no_slash]
-        return None
+        return self._universe.normalize_symbol(symbol)
 
-    def get_instrument(self, canonical_symbol: str) -> Optional[InstrumentDefinition]:
-        return self._registry.get(canonical_symbol)
+    def get_instrument(self, symbol: str) -> Optional[InstrumentDefinition]:
+        u_inst = self._universe.get_instrument(symbol)
+        return InstrumentDefinition.from_universe(u_inst) if u_inst else None
 
     def get_all_supported_symbols(self) -> List[str]:
-        return [sym for sym, item in self._registry.items() if item.is_active]
+        return self._universe.get_all_supported_symbols()
 
     def get_instruments_for_currency(self, currency_code: str) -> List[InstrumentDefinition]:
-        """Returns all registered pairs containing the specified currency code."""
-        code = currency_code.upper().strip()
         return [
-            inst for inst in self._registry.values()
-            if inst.is_active and (inst.base_currency == code or inst.quote_currency == code)
+            InstrumentDefinition.from_universe(u)
+            for u in self._universe.get_instruments_for_currency(currency_code)
         ]
 
-    def register_instrument(self, definition: InstrumentDefinition):
-        """Allows dynamically registering or updating an instrument configuration."""
-        self._registry[definition.symbol] = definition
-        self._build_lookup_cache()
-
-    def unregister_instrument(self, symbol: str):
-        if symbol in self._registry:
-            del self._registry[symbol]
-            self._build_lookup_cache()
+    def update_dynamic_equities(self, equities: List[UniverseInstrument]) -> None:
+        self._universe.update_dynamic_equities(equities)
 
 
-# Default singleton instance
-instrument_registry = InstrumentRegistry()
-
+instrument_registry = InstrumentRegistry(universe_registry=market_universe_registry)

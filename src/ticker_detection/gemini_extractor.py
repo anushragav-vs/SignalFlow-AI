@@ -59,8 +59,9 @@ class GeminiEntityExtractor:
 
         system_instruction = (
             "You are SignalFlow AI's financial NLP entity extraction specialist. "
-            "Analyze the news headline and body to identify financial entities and affected forex instruments. "
-            f"You may ONLY select instruments from this supported list: [{supported_list_str}]. "
+            "Analyze the news headline and body to identify financial entities and affected market instruments "
+            "(metals, forex, and top US mega-cap equities). "
+            f"You may ONLY select instruments from this exact supported list: [{supported_list_str}]. "
             "Never invent or output ticker symbols not in this list. "
             "Classify relationships into:\n"
             "- 'direct': Explicitly named in the article\n"
@@ -68,7 +69,7 @@ class GeminiEntityExtractor:
             "- 'potential': Uncertain or secondary correlation\n\n"
             "Return valid JSON matching this schema:\n"
             "{\n"
-            "  \"detected_entities\": [{\"name\": \"string\", \"entity_type\": \"forex_pair|currency|central_bank|economic_indicator|commodity\", \"mention_type\": \"explicit|implicit|contextual\"}],\n"
+            "  \"detected_entities\": [{\"name\": \"string\", \"entity_type\": \"forex_pair|currency|central_bank|economic_indicator|commodity|equity\", \"mention_type\": \"explicit|implicit|contextual\"}],\n"
             "  \"affected_instruments\": [{\"symbol\": \"string\", \"relationship\": \"direct|indirect|potential\", \"confidence\": 0.0-1.0, \"reason\": \"string\", \"mentioned_explicitly\": true|false}],\n"
             "  \"currencies\": [\"USD\", \"EUR\"],\n"
             "  \"economic_events\": [\"interest_rate_decision\", \"cpi_release\"]\n"

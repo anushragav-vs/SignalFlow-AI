@@ -20,6 +20,7 @@ from src.market_impact.models import (
 from src.market_impact.event_classifier import EventClassifier
 from src.market_impact.scoring import ImpactScoringEngine
 from src.market_impact.historical_context import HistoricalMarketContextAnalyzer
+from src.market_universe.registry import market_universe_registry
 from src.ticker_detection.models import AffectedInstrument
 
 logger = logging.getLogger(__name__)
@@ -56,12 +57,24 @@ class MarketImpactPredictor:
         # Step 1: Categorize macro event
         category = self.classifier.classify_event(full_text)
 
-        # Step 2: Instrument relevance inputs
-        instruments = affected_instruments or []
+        # Step 2: Filter & normalize instruments strictly against centralized MarketUniverseRegistry
+        raw_instruments = affected_instruments or []
+        instruments: List[AffectedInstrument] = []
+        seen_syms = set()
+        for inst in raw_instruments:
+            norm_sym = market_universe_registry.normalize_symbol(inst.symbol)
+            if norm_sym and norm_sym not in seen_syms and market_universe_registry.is_supported(norm_sym):
+                seen_syms.add(norm_sym)
+                instruments.append(inst.model_copy(update={"symbol": norm_sym}))
+
         num_affected = len(instruments)
         has_direct = any(inst.relationship == "direct" for inst in instruments)
+        asset_classes = {
+            (market_universe_registry.get_asset_class(inst.symbol) or "FOREX")
+            for inst in instruments
+        }
 
-        # Step 3: Compute individual dimensions (0-100)
+        # Step 3: Compute individual dimensions (0-100) with asset-class awareness
         dimensions = self.scoring.compute_dimensions(
             text=full_text,
             publisher=publisher,
@@ -69,6 +82,7 @@ class MarketImpactPredictor:
             num_affected_instruments=num_affected,
             has_direct_instrument=has_direct,
             is_live=is_live,
+            asset_classes=asset_classes,
         )
 
         # Step 4: Calculate weighted composite score

@@ -22,7 +22,7 @@ class AlertRule(BaseModel):
     id: Optional[int] = None
     name: str = Field(..., min_length=2, description="Display name of alert rule")
     condition_type: AlertConditionType
-    target_value: Optional[str] = Field(default=None, description="e.g. 'USD', 'EUR/USD', 'Federal Reserve'")
+    target_value: Optional[str] = Field(default=None, description="e.g. 'USD', 'EURUSD', 'XAUUSD', 'Federal Reserve'")
     min_confidence: float = Field(default=0.80, ge=0.0, le=1.0)
     enabled: bool = Field(default=True)
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())

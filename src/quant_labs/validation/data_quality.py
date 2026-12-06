@@ -9,10 +9,11 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
+from src.market_universe.registry import market_universe_registry
 from src.forex_data.base import (
-    ALL_SUPPORTED_INSTRUMENTS,
     TIMEFRAME_MINUTES,
     ForexCandle,
+    get_asset_class,
     normalize_forex_symbol,
 )
 
@@ -44,14 +45,21 @@ class MarketDataValidator:
             return None
 
     @staticmethod
-    def _is_weekend_gap(prev_dt: datetime, curr_dt: datetime) -> bool:
+    def _is_expected_session_gap(prev_dt: datetime, curr_dt: datetime, asset_class: str = "FOREX") -> bool:
         """
-        Forex interbank market closes Friday ~22:00 UTC and reopens Sunday ~22:00 UTC.
-        Detects expected ~48h weekend spans so normal market closures are distinguishable
-        from unexpected intraday data drops.
+        Detects normal market-closure spans without firing false missing-candle warnings:
+        - FOREX / METAL (24/5): Friday ~22:00 UTC into Sunday/Monday (~40-56h).
+        - EQUITY (US Cash): Overnight close (~14-18h) on weekdays & ~62-92h weekend/holiday closures.
         """
         gap_hours = (curr_dt - prev_dt).total_seconds() / 3600.0
-        # Friday (4) into Sunday (6) or Monday (0) within typical weekend closure window
+        if (asset_class or "").upper() == "EQUITY":
+            if 14.0 <= gap_hours <= 19.5 and curr_dt.weekday() < 5:
+                return True
+            if prev_dt.weekday() == 4 and curr_dt.weekday() == 0 and 58.0 <= gap_hours <= 72.0:
+                return True
+            if 36.0 <= gap_hours <= 96.0 and curr_dt.weekday() < 5:
+                return True
+            return False
         return prev_dt.weekday() == 4 and curr_dt.weekday() in (6, 0) and 40.0 <= gap_hours <= 56.0
 
     def validate_candles(
@@ -66,15 +74,16 @@ class MarketDataValidator:
         Never mutates or fabricates missing prices.
         """
         norm_sym = normalize_forex_symbol(symbol)
+        asset_class = get_asset_class(norm_sym) if market_universe_registry.is_supported(norm_sym) else "FOREX"
         now_dt = reference_time or datetime.now(timezone.utc)
         errors: List[Dict[str, Any]] = []
         warnings: List[Dict[str, Any]] = []
 
         # 1. Symbol & Timeframe checks
-        if not norm_sym or norm_sym not in ALL_SUPPORTED_INSTRUMENTS:
+        if not norm_sym or not market_universe_registry.is_supported(norm_sym):
             warnings.append({
                 "code": "UNREGISTERED_SYMBOL",
-                "message": f"Symbol '{symbol}' normalized to '{norm_sym}' is outside primary configured universe.",
+                "message": f"Symbol '{symbol}' normalized to '{norm_sym}' is outside active centralized universe.",
             })
         if timeframe not in TIMEFRAME_MINUTES:
             errors.append({
@@ -217,7 +226,7 @@ class MarketDataValidator:
                         "message": f"Timestamp {ts_key} precedes previous candle {prev_dt.strftime('%Y-%m-%dT%H:%M:%SZ')}.",
                     })
                 elif diff_min > expected_step_min * 1.5:
-                    if self._is_weekend_gap(prev_dt, dt):
+                    if self._is_expected_session_gap(prev_dt, dt, asset_class=asset_class):
                         weekend_gaps_count += 1
                     else:
                         missing_gaps_count += 1

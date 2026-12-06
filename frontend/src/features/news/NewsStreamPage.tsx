@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import type { Signal, MarketSentiment } from '../../types';
+import React, { useState, useEffect } from 'react';
+import type { Signal, MarketSentiment, UniverseInstrument } from '../../types';
 import { api } from '../../lib/api-client';
+import { FIXED_NON_STOCK_INSTRUMENTS, formatMarketCap } from '../../lib/universe';
 import {
   Search,
   Sparkles,
@@ -45,6 +46,23 @@ export const NewsStreamPage: React.FC<NewsStreamPageProps> = ({
   const [selectedFeed, setSelectedFeed] = useState<string>('All Feeds');
   const [filterNonFinancial, setFilterNonFinancial] = useState<boolean>(true);
   const [categoryFilter, setCategoryFilter] = useState<string>('All Financial');
+  const [watchlistUniverse, setWatchlistUniverse] = useState<UniverseInstrument[]>(FIXED_NON_STOCK_INSTRUMENTS);
+
+  useEffect(() => {
+    let mounted = true;
+    api.getUniverse()
+      .then((res) => {
+        if (mounted && res?.supported_instruments?.length > 0) {
+          setWatchlistUniverse(res.supported_instruments);
+        }
+      })
+      .catch(() => {
+        // Keep fixed instruments when universe API unavailable
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
   const [isFetching, setIsFetching] = useState(false);
   const [isEvaluatingManual, setIsEvaluatingManual] = useState(false);
   const [manualHeadline, setManualHeadline] = useState('');
@@ -165,7 +183,7 @@ export const NewsStreamPage: React.FC<NewsStreamPageProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search Ticker or Headline e.g. NVDA, AAPL, Tesla, Fed, Margin, Revenue..."
+            placeholder="Search Instrument or Headline e.g. XAUUSD, XAGUSD, EURUSD, GBPUSD, Fed, Earnings..."
             className="w-full bg-[#0a1120] border border-[#1b2a47] rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-brand-blue focus:ring-1 focus:ring-brand-blue shadow-inner"
           />
           {searchQuery && (
@@ -261,10 +279,10 @@ export const NewsStreamPage: React.FC<NewsStreamPageProps> = ({
             <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Quick Test Presets</div>
             <div className="flex flex-wrap gap-2">
               {[
-                { label: '🚀 Bullish Growth', text: 'NVIDIA reports record Q3 revenue of $35.1B up 94% driven by AI compute demand' },
-                { label: '📉 Bearish Slump', text: 'Tesla automotive gross margin slumps to 14.6% amid intense global EV price cuts' },
-                { label: '⚖️ Fed Rate Decision', text: 'Federal Reserve holds benchmark policy rate unchanged at 5.25%-5.50% target range' },
-                { label: '☕ Lifestyle Noise', text: 'Celebrity chef opens luxury Italian restaurant in downtown Manhattan with private tasting room' },
+                { label: 'Gold / XAUUSD', text: 'Spot Gold and XAUUSD surge as real yields pull back amid dovish Fed commentary' },
+                { label: 'FX / EURUSD', text: 'EURUSD climbs as European Central Bank signals gradual policy normalization' },
+                { label: 'Fed Rate Decision', text: 'Federal Reserve holds benchmark policy rate unchanged at 5.25%-5.50% target range' },
+                { label: 'Lifestyle Noise', text: 'Celebrity chef opens luxury Italian restaurant in downtown Manhattan with private tasting room' },
               ].map((p, idx) => (
                 <button
                   key={idx}
@@ -435,7 +453,7 @@ export const NewsStreamPage: React.FC<NewsStreamPageProps> = ({
                                 className="px-2 py-0.5 rounded bg-brand-teal/20 text-brand-teal hover:bg-brand-teal/30 hover:border-brand-teal/60 border border-brand-teal/30 font-mono text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1"
                                 title={`Inspect ${a} live market quote & chart`}
                               >
-                                <span>${a}</span>
+                                <span>{a}</span>
                                 <ExternalLink className="w-2.5 h-2.5 opacity-60" />
                               </button>
                             ))}
@@ -832,7 +850,7 @@ export const NewsStreamPage: React.FC<NewsStreamPageProps> = ({
                                   </button>
                                 ))
                               ) : (
-                                <span className="text-slate-500">Broader equities index</span>
+                                <span className="text-slate-500">No active market universe instrument identified</span>
                               )}
                             </div>
                           </div>
@@ -1014,42 +1032,32 @@ export const NewsStreamPage: React.FC<NewsStreamPageProps> = ({
             </p>
           </div>
 
-          {/* Tracked Market Assets Watchlist (AlphaPro Style - Image 3) */}
+          {/* Tracked Market Assets Watchlist (Live Centralized Universe) */}
           <div className="bg-[#0a1120] border border-[#192640] rounded-2xl p-5 shadow-card">
-            <div className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Tracked Assets</div>
-            <div className="text-sm font-bold text-white mb-3">Institutional Watchlist</div>
+            <div className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Active Universe Watchlist</div>
+            <div className="text-sm font-bold text-white mb-3">4 Fixed + Top-Ranked US Equities</div>
 
-            <div className="space-y-2">
-              {[
-                { ticker: 'NVDA', name: 'NVIDIA Corporation', score: '+4.20%', bias: 'Bullish 94%', positive: true },
-                { ticker: 'AAPL', name: 'Apple Inc.', score: '+1.20%', bias: 'Bullish 78%', positive: true },
-                { ticker: 'TSLA', name: 'Tesla Inc.', score: '-2.15%', bias: 'Bearish 38%', positive: false },
-                { ticker: 'MSFT', name: 'Microsoft Corporation', score: '+0.85%', bias: 'Neutral 65%', positive: true },
-              ].map((item) => (
+            <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1 custom-scrollbar">
+              {watchlistUniverse.slice(0, 8).map((item) => (
                 <div
-                  key={item.ticker}
+                  key={item.symbol}
                   onClick={() => {
-                    setSearchQuery(item.ticker);
-                    onSelectStock?.(item.ticker);
+                    setSearchQuery(item.symbol);
+                    onSelectStock?.(item.symbol);
                   }}
                   className="flex items-center justify-between p-2.5 rounded-xl bg-[#060c18] hover:bg-[#0c1830] border border-[#142138] hover:border-cyan-500/50 cursor-pointer transition-all group shadow-sm"
-                  title={`Click to open live ${item.ticker} quote, chart & filtered signals`}
+                  title={`Click to inspect ${item.symbol} (${item.company_name || item.display_name}) & filter signals`}
                 >
-                  <div>
+                  <div className="min-w-0 pr-2">
                     <div className="font-bold text-sm text-white group-hover:text-cyan-300 font-mono flex items-center gap-1.5 transition-colors">
-                      <span>{item.ticker}</span>
+                      {item.rank != null && <span className="text-[10px] text-amber-400">#{item.rank}</span>}
+                      <span>{item.symbol}</span>
                       <ExternalLink className="w-3 h-3 opacity-40 group-hover:opacity-100 transition-opacity" />
                     </div>
-                    <div className="text-[11px] text-slate-500">{item.name}</div>
+                    <div className="text-[11px] text-slate-400 truncate">{item.company_name || item.display_name}</div>
                   </div>
-                  <span
-                    className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
-                      item.positive
-                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                        : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
-                    }`}
-                  >
-                    {item.score} • {item.bias}
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/25 shrink-0">
+                    {item.asset_class === 'EQUITY' && item.market_cap ? formatMarketCap(item.market_cap) : item.asset_class}
                   </span>
                 </div>
               ))}

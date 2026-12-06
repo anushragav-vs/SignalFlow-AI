@@ -9,10 +9,13 @@ from typing import List, Dict, Any, Optional, Set
 from datetime import datetime, timezone
 
 from src.alerts.models import AlertRule, MarketAlert, AlertConditionType, AlertSeverity
+from src.market_universe.registry import market_universe_registry
 from src.ticker_detection.models import TickerDetectionResult
 from src.market_impact.models import MarketImpactResult
 
 logger = logging.getLogger(__name__)
+
+_ACTIVE_FIXED_CURRENCIES = {"USD", "EUR", "GBP", "XAU", "XAG"}
 
 DEFAULT_ALERT_RULES = [
     AlertRule(
@@ -41,9 +44,9 @@ DEFAULT_ALERT_RULES = [
     ),
     AlertRule(
         id=4,
-        name="EUR/USD Watchlist Transmission",
+        name="EURUSD Watchlist Transmission",
         condition_type="watchlist_pair",
-        target_value="EUR/USD",
+        target_value="EURUSD",
         min_confidence=0.80,
         enabled=True,
     ),
@@ -86,7 +89,11 @@ class AlertEngine:
         active_rules = self.get_active_rules()
         generated_alerts: List[MarketAlert] = []
 
-        affected_symbols = {inst.symbol for inst in ticker_result.affected_instruments}
+        affected_symbols = set()
+        for inst in ticker_result.affected_instruments:
+            norm_sym = market_universe_registry.normalize_symbol(inst.symbol)
+            if norm_sym and market_universe_registry.is_supported(norm_sym):
+                affected_symbols.add(norm_sym)
         detected_cbs = {
             e.name for e in ticker_result.detected_entities if e.entity_type == "central_bank"
         }
@@ -114,18 +121,25 @@ class AlertEngine:
                 severity = "warning"
 
             elif rule.condition_type == "watchlist_pair" and rule.target_value:
-                target = rule.target_value.upper().strip()
-                if target in affected_symbols:
+                target = market_universe_registry.normalize_symbol(rule.target_value)
+                if target and market_universe_registry.is_supported(target) and target in affected_symbols:
                     alert_matched = True
-                    title = f"🎯 Watchlist Instrument Affected: {target}"
-                    inst_obj = next((i for i in ticker_result.affected_instruments if i.symbol == target), None)
+                    title = f"Watchlist Instrument Affected: {target}"
+                    inst_obj = next(
+                        (
+                            i
+                            for i in ticker_result.affected_instruments
+                            if (market_universe_registry.normalize_symbol(i.symbol) or i.symbol) == target
+                        ),
+                        None,
+                    )
                     rel = inst_obj.relationship.upper() if inst_obj else "INDIRECT"
                     message = f"{target} has a {rel} transmission relationship to: \"{headline}\"."
                     severity = "warning" if impact_result.impact_score >= 50 else "info"
 
             elif rule.condition_type == "currency_mention" and rule.target_value:
                 target_cur = rule.target_value.upper().strip()
-                if target_cur in ticker_result.currencies:
+                if target_cur in _ACTIVE_FIXED_CURRENCIES and target_cur in ticker_result.currencies:
                     alert_matched = True
                     title = f"💱 Currency Monitored: {target_cur}"
                     message = f"{target_cur} actively referenced in: \"{headline}\"."

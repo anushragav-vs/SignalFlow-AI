@@ -21,6 +21,8 @@ import type {
   QuantAblationResponse,
   QuantPerformanceSummaryResponse,
   QuantValidationSummaryResponse,
+  MarketUniverseResponse,
+  UniverseRefreshStatus,
 } from '../types';
 
 const API_BASE = '/api';
@@ -132,6 +134,14 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
+  getUniverse: (refresh: boolean = false) =>
+    fetchJson<MarketUniverseResponse>(`${API_BASE}/universe${refresh ? '?refresh=true' : ''}`),
+
+  refreshUniverse: () =>
+    fetchJson<MarketUniverseResponse>(`${API_BASE}/universe/refresh`, {
+      method: 'POST',
+    }),
+
   getMarketTickers: () => fetchJson<MarketTicker[]>(`${API_BASE}/market/tickers`),
 
   getMarketQuote: (symbol: string) =>
@@ -143,6 +153,7 @@ export const api = {
       supported_universe: SupportedInstrument[];
       instruments_summary: InstrumentSummary[];
       total_supported: number;
+      universe_status?: UniverseRefreshStatus;
     }>(`${API_BASE}/intelligence/tickers`),
 
   getIntelligenceImpact: (params?: { limit?: number; min_level?: string }) => {
@@ -235,12 +246,12 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getQuantResearchComparisons: (symbol: string = 'EUR/USD', timeframe: string = '15m') =>
+  getQuantResearchComparisons: (symbol: string = 'EURUSD', timeframe: string = '15m') =>
     fetchJson<QuantComparisonsResponse>(
       `${API_BASE}/quant/research/comparisons?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}`
     ),
 
-  getQuantResearchAblation: (symbol: string = 'EUR/USD', timeframe: string = '15m') =>
+  getQuantResearchAblation: (symbol: string = 'EURUSD', timeframe: string = '15m') =>
     fetchJson<QuantAblationResponse>(
       `${API_BASE}/quant/research/ablation?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}`
     ),
@@ -254,7 +265,7 @@ export const api = {
       body: JSON.stringify({ candle_count: candleCount, news_count: newsCount }),
     }),
 
-  getQuantValidationSummary: (symbol: string = 'EUR/USD', timeframe: string = '15m') =>
+  getQuantValidationSummary: (symbol: string = 'EURUSD', timeframe: string = '15m') =>
     fetchJson<QuantValidationSummaryResponse>(
       `${API_BASE}/quant/validation/summary?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}`
     ),

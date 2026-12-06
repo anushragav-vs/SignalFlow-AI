@@ -22,12 +22,13 @@ import { PredictionTimeframeBar } from './PredictionTimeframeBar';
 import { ForecastSummaryCard } from './ForecastSummaryCard';
 import { AblationComparisonCard } from './AblationComparisonCard';
 import { InteractivePriceChart } from './InteractivePriceChart';
+import { FIXED_NON_STOCK_INSTRUMENTS } from '../../lib/universe';
 import { WalkForwardMetricsPanel } from './WalkForwardMetricsPanel';
 import { HistoricalPredictionsLedger } from './HistoricalPredictionsLedger';
 
 export const PricePredictionPage: React.FC = () => {
   const [instruments, setInstruments] = useState<ForexInstrument[]>([]);
-  const [selectedSymbol, setSelectedSymbol] = useState<string>('EUR/USD');
+  const [selectedSymbol, setSelectedSymbol] = useState<string>('EURUSD');
   const [selectedTimeframe, setSelectedTimeframe] = useState<PredictionTimeframe>('15m');
 
   const [forecastData, setForecastData] = useState<PredictionResponse | null>(null);
@@ -68,19 +69,29 @@ export const PricePredictionPage: React.FC = () => {
           setInstruments(pairs);
         }
       } catch (err: any) {
-        console.warn('Failed to load forex pairs from API, using default major pairs', err);
-        // Fallback default majors
+        console.warn('Failed to load centralized instruments from API; using fixed non-stock metadata (no fabricated prices):', err);
         if (isMounted) {
-          setInstruments([
-            { symbol: 'EUR/USD', name: 'Euro / US Dollar', base_currency: 'EUR', quote_currency: 'USD', pip_size: 0.0001, asset_class: 'forex', is_commodity: false, price: 1.0968, change_pct_24h: 0.12, timestamp: new Date().toISOString(), provider: 'twelve_data' },
-            { symbol: 'GBP/USD', name: 'British Pound / US Dollar', base_currency: 'GBP', quote_currency: 'USD', pip_size: 0.0001, asset_class: 'forex', is_commodity: false, price: 1.2985, change_pct_24h: -0.08, timestamp: new Date().toISOString(), provider: 'twelve_data' },
-            { symbol: 'USD/JPY', name: 'US Dollar / Japanese Yen', base_currency: 'USD', quote_currency: 'JPY', pip_size: 0.01, asset_class: 'forex', is_commodity: false, price: 154.22, change_pct_24h: 0.35, timestamp: new Date().toISOString(), provider: 'twelve_data' },
-            { symbol: 'AUD/USD', name: 'Australian Dollar / US Dollar', base_currency: 'AUD', quote_currency: 'USD', pip_size: 0.0001, asset_class: 'forex', is_commodity: false, price: 0.6540, change_pct_24h: 0.05, timestamp: new Date().toISOString(), provider: 'twelve_data' },
-            { symbol: 'USD/CAD', name: 'US Dollar / Canadian Dollar', base_currency: 'USD', quote_currency: 'CAD', pip_size: 0.0001, asset_class: 'forex', is_commodity: false, price: 1.3910, change_pct_24h: -0.15, timestamp: new Date().toISOString(), provider: 'twelve_data' },
-            { symbol: 'USD/CHF', name: 'US Dollar / Swiss Franc', base_currency: 'USD', quote_currency: 'CHF', pip_size: 0.0001, asset_class: 'forex', is_commodity: false, price: 0.8845, change_pct_24h: 0.02, timestamp: new Date().toISOString(), provider: 'twelve_data' },
-            { symbol: 'NZD/USD', name: 'New Zealand Dollar / US Dollar', base_currency: 'NZD', quote_currency: 'USD', pip_size: 0.0001, asset_class: 'forex', is_commodity: false, price: 0.5890, change_pct_24h: -0.22, timestamp: new Date().toISOString(), provider: 'twelve_data' },
-            { symbol: 'XAU/USD', name: 'Gold / US Dollar', base_currency: 'XAU', quote_currency: 'USD', pip_size: 0.01, asset_class: 'commodity', is_commodity: true, price: 3537.28, change_pct_24h: 0.85, timestamp: new Date().toISOString(), provider: 'twelve_data' },
-          ]);
+          setInstruments(
+            FIXED_NON_STOCK_INSTRUMENTS.map((u) => ({
+              symbol: u.symbol,
+              display_name: u.display_name,
+              name: u.display_name,
+              base_currency: u.base_currency || '',
+              quote_currency: u.quote_currency,
+              exchange: u.exchange,
+              pip_size: u.pip_size,
+              pip_decimal: u.pip_decimal,
+              asset_class: u.asset_class,
+              is_fixed: true,
+              is_commodity: u.asset_class === 'METAL',
+              is_equity: false,
+              price: null,
+              change_pct_24h: null,
+              timestamp: null,
+              provider: null,
+              data_status: 'unavailable',
+            }))
+          );
         }
       } finally {
         if (isMounted) setIsLoadingPairs(false);

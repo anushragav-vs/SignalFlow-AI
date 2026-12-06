@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../lib/api-client';
+import { formatAssetPrice, formatMarketCap, inferAssetClass } from '../../lib/universe';
 import type { StockDetail, Signal } from '../../types';
 import {
   X,
@@ -208,21 +209,26 @@ export const StockDetailModal: React.FC<StockDetailModalProps> = ({
                   <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Current Market Price</div>
                   <div className="flex items-baseline gap-3 mt-1">
                     <span className="text-3xl md:text-4xl font-extrabold text-white font-mono tracking-tight">
-                      ${data.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {formatAssetPrice(data.price, data.symbol, data.asset_class || data.category, 4)}
                     </span>
-                    <span
-                      className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-sm font-bold font-mono ${
-                        data.is_positive
-                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                          : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
-                      }`}
-                    >
-                      {data.is_positive ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
-                      <span>{data.change_pct > 0 ? `+${data.change_pct.toFixed(2)}%` : `${data.change_pct.toFixed(2)}%`}</span>
-                    </span>
+                    {data.change_pct !== null && data.change_pct !== undefined && (
+                      <span
+                        className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-sm font-bold font-mono ${
+                          data.is_positive
+                            ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                            : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                        }`}
+                      >
+                        {data.is_positive ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
+                        <span>{data.change_pct > 0 ? `+${data.change_pct.toFixed(2)}%` : `${data.change_pct.toFixed(2)}%`}</span>
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-slate-400 font-mono mt-1">
-                    Prev Close: ${data.prev_close.toFixed(2)} • Exchange: {data.exchange} • Updated {data.updated_at}
+                    Prev Close: {formatAssetPrice(data.prev_close, data.symbol, data.asset_class || data.category, 4)} • Exchange: {data.exchange} • Updated {data.updated_at}
+                    {inferAssetClass(data.symbol, data.asset_class || data.category) === 'EQUITY' && data.market_cap ? (
+                      <span> • Market Cap: {formatMarketCap(data.market_cap)}</span>
+                    ) : null}
                   </div>
                 </div>
 
@@ -242,18 +248,18 @@ export const StockDetailModal: React.FC<StockDetailModalProps> = ({
                 <div className="bg-[#091122] border border-[#16243f] rounded-xl p-3.5">
                   <div className="text-slate-400 text-[11px] font-medium">Day Range</div>
                   <div className="font-mono text-white font-bold text-sm mt-0.5">
-                    ${data.day_low?.toFixed(2) || '—'} - ${data.day_high?.toFixed(2) || '—'}
+                    {data.day_low != null ? formatAssetPrice(data.day_low, data.symbol, data.asset_class || data.category, 4) : '—'} - {data.day_high != null ? formatAssetPrice(data.day_high, data.symbol, data.asset_class || data.category, 4) : '—'}
                   </div>
                 </div>
                 <div className="bg-[#091122] border border-[#16243f] rounded-xl p-3.5">
                   <div className="text-slate-400 text-[11px] font-medium">52-Week Range</div>
                   <div className="font-mono text-white font-bold text-sm mt-0.5">
-                    ${data.year_low?.toFixed(2) || '—'} - ${data.year_high?.toFixed(2) || '—'}
+                    {data.year_low != null ? formatAssetPrice(data.year_low, data.symbol, data.asset_class || data.category, 4) : '—'} - {data.year_high != null ? formatAssetPrice(data.year_high, data.symbol, data.asset_class || data.category, 4) : '—'}
                   </div>
                 </div>
                 <div className="bg-[#091122] border border-[#16243f] rounded-xl p-3.5">
                   <div className="text-slate-400 text-[11px] font-medium">Trading Volume</div>
-                  <div className="font-mono text-white font-bold text-sm mt-0.5">{formatVol(data.volume)}</div>
+                  <div className="font-mono text-white font-bold text-sm mt-0.5">{formatVol(data.volume ?? undefined)}</div>
                 </div>
                 <div className="bg-[#091122] border border-[#16243f] rounded-xl p-3.5">
                   <div className="text-slate-400 text-[11px] font-medium">Market Sentiment Index</div>

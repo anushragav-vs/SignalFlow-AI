@@ -81,9 +81,10 @@ class SmartTickerDetector:
                 # Merge instruments safely, prioritizing validated registry entries
                 seen_symbols = {inst.symbol for inst in affected_instruments}
                 for g_inst in gemini_res.affected_instruments:
-                    if g_inst.symbol not in seen_symbols and self.registry.is_supported(g_inst.symbol):
-                        affected_instruments.append(g_inst)
-                        seen_symbols.add(g_inst.symbol)
+                    norm_g = self.registry.normalize_symbol(g_inst.symbol)
+                    if norm_g and norm_g not in seen_symbols and self.registry.is_supported(norm_g):
+                        affected_instruments.append(g_inst.model_copy(update={"symbol": norm_g}))
+                        seen_symbols.add(norm_g)
 
                 # Merge currencies & events
                 currencies = sorted(list(set(currencies).union(set(gemini_res.currencies))))

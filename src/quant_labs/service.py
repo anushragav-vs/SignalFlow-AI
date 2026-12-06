@@ -150,14 +150,14 @@ class QuantLabsService:
 
     def run_research_experiment(
         self,
-        symbol: str = "EUR/USD",
+        symbol: str = "EURUSD",
         timeframe: str = "15m",
         experiment_mode: str = "both",
         model_keys: Optional[Sequence[str]] = None,
         ablation_model: str = "lightgbm",
         bypass_cooldown: bool = False,
     ) -> Dict[str, Any]:
-        norm_sym = normalize_forex_symbol(symbol)
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
         guard_key = f"research:{norm_sym}:{timeframe}"
         wait_sec = self._guard.try_acquire(guard_key, bypass_cooldown=bypass_cooldown)
         if wait_sec is not None:
@@ -220,8 +220,8 @@ class QuantLabsService:
             ],
         }
 
-    def get_model_comparisons(self, symbol: str = "EUR/USD", timeframe: str = "15m") -> Dict[str, Any]:
-        norm_sym = normalize_forex_symbol(symbol)
+    def get_model_comparisons(self, symbol: str = "EURUSD", timeframe: str = "15m") -> Dict[str, Any]:
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
         existing = self.tracker.list_experiments(
             symbol=norm_sym,
             timeframe=timeframe,
@@ -250,8 +250,8 @@ class QuantLabsService:
             persist=True,
         )
 
-    def get_ablation_results(self, symbol: str = "EUR/USD", timeframe: str = "15m") -> Dict[str, Any]:
-        norm_sym = normalize_forex_symbol(symbol)
+    def get_ablation_results(self, symbol: str = "EURUSD", timeframe: str = "15m") -> Dict[str, Any]:
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
         existing = self.tracker.list_experiments(
             symbol=norm_sym,
             timeframe=timeframe,
@@ -364,8 +364,8 @@ class QuantLabsService:
     # ------------------------------------------------------------------
     # VALIDATION LAB
     # ------------------------------------------------------------------
-    def get_data_quality(self, symbol: str = "EUR/USD", timeframe: str = "15m") -> Dict[str, Any]:
-        norm_sym = normalize_forex_symbol(symbol)
+    def get_data_quality(self, symbol: str = "EURUSD", timeframe: str = "15m") -> Dict[str, Any]:
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
         candles = self._load_candles(norm_sym, timeframe, limit=300)
         report = self.data_validator.validate_candles(candles, norm_sym, timeframe)
         self.storage.save_validation_run({
@@ -380,8 +380,8 @@ class QuantLabsService:
         })
         return report
 
-    def get_leakage_audit(self, symbol: str = "EUR/USD", timeframe: str = "15m") -> Dict[str, Any]:
-        norm_sym = normalize_forex_symbol(symbol)
+    def get_leakage_audit(self, symbol: str = "EURUSD", timeframe: str = "15m") -> Dict[str, Any]:
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
         candles = self._load_candles(norm_sym, timeframe, limit=200)
         signals = self._load_signals(limit=150)
         report = self.leakage_detector.run_full_audit(candles, norm_sym, timeframe, raw_signals=signals)
@@ -399,14 +399,14 @@ class QuantLabsService:
 
     def get_validation_backtest_with_costs(
         self,
-        symbol: str = "EUR/USD",
+        symbol: str = "EURUSD",
         timeframe: str = "15m",
         spread_pips: Optional[float] = None,
         slippage_pips: Optional[float] = None,
         commission_bps: Optional[float] = None,
         swap_daily_bps: Optional[float] = None,
     ) -> Dict[str, Any]:
-        norm_sym = normalize_forex_symbol(symbol)
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
         candles = self._load_candles(norm_sym, timeframe, limit=300)
         signals = self._load_signals(limit=150)
 
@@ -489,8 +489,8 @@ class QuantLabsService:
             "transaction_cost_simulation": cost_res,
         }
 
-    def get_drift_status(self, symbol: str = "EUR/USD", timeframe: str = "15m") -> Dict[str, Any]:
-        norm_sym = normalize_forex_symbol(symbol)
+    def get_drift_status(self, symbol: str = "EURUSD", timeframe: str = "15m") -> Dict[str, Any]:
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
         candles = self._load_candles(norm_sym, timeframe, limit=300)
         signals = self._load_signals(limit=150)
         current = self.drift_monitor.evaluate_drift(candles, norm_sym, timeframe, raw_signals=signals, persist=True)
@@ -503,18 +503,19 @@ class QuantLabsService:
     def get_prediction_audit(self, symbol: Optional[str] = None, limit: int = 50) -> Dict[str, Any]:
         return self.prediction_audit.audit_ledger(symbol=symbol, limit=limit)
 
-    def get_validation_summary(self, symbol: str = "EUR/USD", timeframe: str = "15m") -> Dict[str, Any]:
-        dq = self.get_data_quality(symbol, timeframe)
-        leak = self.get_leakage_audit(symbol, timeframe)
-        drift = self.get_drift_status(symbol, timeframe)
-        audit = self.get_prediction_audit(symbol=symbol, limit=30)
-        backtest_cost = self.get_validation_backtest_with_costs(symbol, timeframe)
+    def get_validation_summary(self, symbol: str = "EURUSD", timeframe: str = "15m") -> Dict[str, Any]:
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
+        dq = self.get_data_quality(norm_sym, timeframe)
+        leak = self.get_leakage_audit(norm_sym, timeframe)
+        drift = self.get_drift_status(norm_sym, timeframe)
+        audit = self.get_prediction_audit(symbol=norm_sym, limit=30)
+        backtest_cost = self.get_validation_backtest_with_costs(norm_sym, timeframe)
 
         statuses = [dq["status"], leak["status"], audit["audit_status"]]
         overall = "FAIL" if "FAIL" in statuses else ("WARNING" if ("WARNING" in statuses or drift["drift_status"] in ("ALERT", "WATCH")) else "PASS")
 
         return {
-            "symbol": normalize_forex_symbol(symbol),
+            "symbol": norm_sym,
             "timeframe": timeframe,
             "overall_status": overall,
             "data_quality": dq,

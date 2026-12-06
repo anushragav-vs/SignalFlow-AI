@@ -186,7 +186,7 @@ class GeminiService:
             "You must separate your analysis into strict structured fields separating verified facts from analytical inferences: "
             "1. event_summary: Concise 1-2 sentence institutional summary of the reported event. "
             "2. transmission_mechanism: The financial-market transmission mechanism (how this affects cash flows, valuations, discount rates, supply/demand, or cost of capital). "
-            "3. affected_assets: List of specific tickers, asset classes, or commodity/bond instruments directly impacted (e.g. ['NVDA', 'TSM', 'SOXX', 'US10Y', 'CL=F']). "
+            "3. affected_assets: List of specific active market universe tickers or asset classes directly impacted (e.g. ['XAUUSD', 'EURUSD', 'AAPL', 'MSFT']). "
             "4. directional_implications: Clear assessment of bullish, bearish, mixed, or uncertain price action bias and volatility implications. "
             "5. uncertainties_and_risks: Key missing information, execution risks, or upcoming data points to watch. "
             "6. reported_facts: List 2-3 objective, verified facts explicitly stated in the source. "

@@ -219,8 +219,8 @@ export const AlertsManagerModal: React.FC<AlertsManagerModalProps> = ({
                       >
                         <option value="critical_impact">Critical Impact News (Score &ge; 75)</option>
                         <option value="high_impact">High Impact News (Score &ge; 50)</option>
-                        <option value="watchlist_pair">Watchlist Pair Affected (e.g. EUR/USD)</option>
-                        <option value="currency_mention">Currency Mentioned (e.g. USD, JPY)</option>
+                        <option value="watchlist_pair">Watchlist Instrument Affected (e.g. EURUSD, XAUUSD, AAPL)</option>
+                        <option value="currency_mention">Currency Mentioned (e.g. USD, EUR, GBP, XAU, XAG)</option>
                         <option value="central_bank_event">Central Bank Event (e.g. Federal Reserve)</option>
                       </select>
                     </div>
@@ -229,11 +229,11 @@ export const AlertsManagerModal: React.FC<AlertsManagerModalProps> = ({
                   {conditionType !== 'critical_impact' && conditionType !== 'high_impact' && (
                     <div>
                       <label className="text-[11px] text-slate-400 block mb-1">
-                        Target Value (Pair, Currency code, or Central Bank name)
+                        Target Value (Active Instrument Symbol, Currency code, or Central Bank name)
                       </label>
                       <input
                         type="text"
-                        placeholder="e.g. EUR/USD, GBP, or Bank of Japan"
+                        placeholder="e.g. EURUSD, XAUUSD, AAPL, USD, or Federal Reserve"
                         value={targetValue}
                         onChange={(e) => setTargetValue(e.target.value)}
                         className="w-full bg-[#080e1d] border border-[#1b2b4a] rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"

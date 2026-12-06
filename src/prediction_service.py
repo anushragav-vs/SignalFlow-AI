@@ -10,12 +10,12 @@ from typing import Dict, List, Optional, Any
 
 from config import config
 from src.database import SignalFlowDatabase
+from src.market_universe.registry import market_universe_registry
 from src.forex_data import (
     ForexDataManager,
     ForexCandleStore,
     ForexCandle,
     ForexQuote,
-    ALL_SUPPORTED_INSTRUMENTS,
     TIMEFRAME_MINUTES,
     normalize_forex_symbol,
     get_asset_class,
@@ -31,18 +31,6 @@ from src.evaluation import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-DEFAULT_PRICES = {
-    "EUR/USD": 1.0968,
-    "GBP/USD": 1.2980,
-    "USD/JPY": 153.40,
-    "AUD/USD": 0.6590,
-    "USD/CAD": 1.3880,
-    "USD/CHF": 0.8670,
-    "NZD/USD": 0.5980,
-    "XAU/USD": 3537.28,
-}
 
 
 class ForexPredictionService:
@@ -65,72 +53,64 @@ class ForexPredictionService:
 
     def get_supported_instruments(self) -> List[Dict[str, Any]]:
         """
-        Returns supported forex pairs and gold with live quotes and metadata.
-        Uses cached candles or baseline values for sub-millisecond offline resilience.
+        Returns active instruments from MarketUniverseRegistry enriched with actual cached/observed prices.
+        Never fabricates synthetic prices or fake percentage changes when market data is unavailable.
         """
         instruments = self.data_manager.get_supported_instruments()
         enriched = []
         for inst in instruments:
             sym = inst["symbol"]
-            # 1. Check local candle store first for sub-millisecond local price
-            latest_c = self.data_manager.store.get_latest_candle(sym, "15m") or self.data_manager.store.get_latest_candle(sym, "1D")
-            base_price = latest_c.close if latest_c else DEFAULT_PRICES.get(sym, 1.0)
-            base_ts = latest_c.timestamp if latest_c else datetime.now(timezone.utc).isoformat()
+            candles_15m = self.data_manager.store.get_candles(sym, "15m", limit=2)
+            candles_1d = self.data_manager.store.get_candles(sym, "1D", limit=2)
+            recent_bars = candles_15m or candles_1d
+            latest_c = recent_bars[-1] if recent_bars else None
+            prev_c = recent_bars[-2] if len(recent_bars) >= 2 else None
+
+            obs_price: Optional[float] = round(float(latest_c.close), inst["pip_decimal"]) if latest_c else None
+            obs_chg_pct: Optional[float] = (
+                round(((latest_c.close - prev_c.close) / prev_c.close) * 100.0, 2)
+                if (latest_c and prev_c and prev_c.close > 0)
+                else None
+            )
+            obs_ts = latest_c.timestamp if latest_c else None
 
             enriched.append({
                 **inst,
-                "price": base_price,
-                "change_pct_24h": 0.15,
-                "bid": round(base_price - (inst["pip_size"] * 1.5), 5),
-                "ask": round(base_price + (inst["pip_size"] * 1.5), 5),
-                "spread": round(inst["pip_size"] * 3.0, 5),
-                "timestamp": base_ts,
-                "provider": latest_c.provider if latest_c else "local_cache",
+                "price": obs_price,
+                "change_pct_24h": obs_chg_pct,
+                "bid": None,
+                "ask": None,
+                "spread": None,
+                "timestamp": obs_ts,
+                "provider": latest_c.provider if latest_c else None,
+                "data_status": "cached" if latest_c else "unavailable",
             })
         return enriched
 
     def get_candles(self, symbol: str, timeframe: str, count: int = 100) -> List[Dict[str, Any]]:
-        """
-        Retrieves historical candles for chart display.
-        """
-        norm_sym = normalize_forex_symbol(symbol)
+        """Retrieves historical candles strictly for a supported instrument."""
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
         candles = self.data_manager.get_candles(norm_sym, timeframe, count=count)
         return [c.to_dict() for c in candles]
 
     def get_live_forecast(self, symbol: str, timeframe: str) -> Dict[str, Any]:
         """
-        Generates real-time news-aware and market-only forecasts, logs prediction
-        to the accountability ledger, and reconciles settled forecasts.
+        Generates real-time news-aware and market-only forecasts strictly for active universe
+        instruments using authentic market candles, logging predictions to the accountability ledger.
         """
-        norm_sym = normalize_forex_symbol(symbol)
-        # Ensure we have candles
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
+        asset_class = get_asset_class(norm_sym)
+
         candles = self.data_manager.get_candles(norm_sym, timeframe, count=60)
         if len(candles) < 20:
-            logger.info(f"Insufficient candles for {norm_sym} ({timeframe}), triggering fetch...")
-            try:
-                candles = self.data_manager.get_candles(norm_sym, timeframe, count=60, force_refresh=True)
-            except Exception as e:
-                logger.warning(f"Could not refresh candles from network: {e}")
+            logger.info(f"Insufficient candles for {norm_sym} ({timeframe}), triggering provider fetch...")
+            candles = self.data_manager.get_candles(norm_sym, timeframe, count=60, force_refresh=True)
 
         if len(candles) < 20:
-            # Build continuity candles from baseline price if offline or first query
-            base_p = DEFAULT_PRICES.get(norm_sym, 1.0)
-            now_dt = datetime.now(timezone.utc)
-            candles = [
-                ForexCandle(
-                    symbol=norm_sym,
-                    timeframe=timeframe,
-                    timestamp=(now_dt - timedelta(minutes=15 * (30 - i))).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    open=round(base_p * (1.0 + 0.0001 * (i % 5)), 5),
-                    high=round(base_p * (1.0 + 0.0003 * (i % 5)), 5),
-                    low=round(base_p * (1.0 - 0.0002 * (i % 5)), 5),
-                    close=round(base_p * (1.0 + 0.00015 * (i % 5)), 5),
-                    volume=100.0,
-                    provider="continuity_cache",
-                )
-                for i in range(30)
-            ]
-            self.data_manager.store.save_candles(candles)
+            raise ValueError(
+                f"Insufficient authentic market data for {norm_sym} ({timeframe}): "
+                f"received {len(candles)} candles (minimum 20 required). Cannot generate forecast without fabricating data."
+            )
 
         # Reconcile any past predictions using new candles
         try:
@@ -245,6 +225,7 @@ class ForexPredictionService:
 
         return {
             "symbol": norm_sym,
+            "asset_class": asset_class,
             "timeframe": timeframe,
             "timestamp": ts,
             "current_price": curr_p,
@@ -269,7 +250,7 @@ class ForexPredictionService:
         """
         Executes walk-forward backtest comparing News-Aware vs Market-Only performance.
         """
-        norm_sym = normalize_forex_symbol(symbol)
+        norm_sym = normalize_forex_symbol(symbol, strict=True)
         candles = self.data_manager.get_candles(norm_sym, timeframe, count=80)
         raw_signals = self.db.get_recent_signals(limit=100)
 

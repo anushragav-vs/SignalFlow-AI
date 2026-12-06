@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import type { Signal, InstrumentSummary } from '../../types';
+import type { Signal, InstrumentSummary, UniverseRefreshStatus } from '../../types';
+import { formatMarketCap, inferAssetClass } from '../../lib/universe';
 import {
   Layers,
   Search,
@@ -25,6 +26,7 @@ import {
 interface SmartTickerDetectionPanelProps {
   signals: Signal[];
   instrumentsSummary: InstrumentSummary[];
+  universeStatus?: UniverseRefreshStatus | null;
   onSelectInstrument?: (symbol: string) => void;
   onOpenSignalDetail?: (signal: Signal) => void;
 }
@@ -32,11 +34,13 @@ interface SmartTickerDetectionPanelProps {
 export const SmartTickerDetectionPanel: React.FC<SmartTickerDetectionPanelProps> = ({
   signals,
   instrumentsSummary,
+  universeStatus,
   onSelectInstrument,
   onOpenSignalDetail,
 }) => {
   // Filter states
   const [selectedPair, setSelectedPair] = useState<string>('ALL');
+  const [selectedAssetClass, setSelectedAssetClass] = useState<string>('ALL');
   const [selectedRel, setSelectedRel] = useState<string>('ALL');
   const [selectedSentiment, setSelectedSentiment] = useState<string>('ALL');
   const [selectedImpact, setSelectedImpact] = useState<string>('ALL');
@@ -55,6 +59,7 @@ export const SmartTickerDetectionPanel: React.FC<SmartTickerDetectionPanelProps>
 
   const handleResetFilters = () => {
     setSelectedPair('ALL');
+    setSelectedAssetClass('ALL');
     setSelectedRel('ALL');
     setSelectedSentiment('ALL');
     setSelectedImpact('ALL');
@@ -62,6 +67,13 @@ export const SmartTickerDetectionPanel: React.FC<SmartTickerDetectionPanelProps>
     setSearchQuery('');
     setSortBy('latest');
   };
+
+  const visibleSummary = useMemo(() => {
+    if (selectedAssetClass === 'ALL') return instrumentsSummary;
+    return instrumentsSummary.filter(
+      (i) => inferAssetClass(i.symbol, i.asset_class) === selectedAssetClass
+    );
+  }, [instrumentsSummary, selectedAssetClass]);
 
   // Filter & deduplicate signals
   const filteredSignals = useMemo(() => {
@@ -153,21 +165,72 @@ export const SmartTickerDetectionPanel: React.FC<SmartTickerDetectionPanelProps>
 
   return (
     <div className="space-y-6">
-      {/* 1. Forex Universe Cards Overview Grid (Task 3.B) */}
+        {/* 1. Centralized Market Universe Cards Overview Grid */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between text-xs font-mono px-1">
-          <span className="font-bold text-slate-200 uppercase flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono px-1">
+          <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-cyan-400" />
-            Institutional Forex Pair Universe ({instrumentsSummary.length} Pairs)
-          </span>
-          <span className="text-slate-400 text-[11px]">
-            Click any pair to open detailed instrument profile
-          </span>
+            <span className="font-bold text-slate-200 uppercase">
+              Active Market Universe ({visibleSummary.length} Instruments)
+            </span>
+            {universeStatus && (
+              <span
+                className={`text-[10px] px-2 py-0.5 rounded border font-bold uppercase ${
+                  universeStatus.is_stale ||
+                  universeStatus.refresh_status === 'failed' ||
+                  universeStatus.refresh_status === 'stale'
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                    : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                }`}
+              >
+                {universeStatus.refresh_status === 'failed'
+                  ? 'Ranking Refresh Failed'
+                  : universeStatus.is_stale || universeStatus.refresh_status === 'stale'
+                  ? 'Stale Ranking Cache'
+                  : `Source: ${universeStatus.provider}`}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 text-[11px] text-slate-400">
+            {universeStatus?.last_successful_update && (
+              <span className="flex items-center gap-1">
+                <Clock className="w-3 h-3 text-cyan-400" />
+                Ranked: {universeStatus.last_successful_update.slice(0, 16).replace('T', ' ')} UTC
+              </span>
+            )}
+            <div className="flex items-center gap-1 bg-[#0b1428] border border-[#1a2b4d] rounded-lg p-0.5">
+              {(['ALL', 'METAL', 'FOREX', 'EQUITY'] as const).map((cls) => (
+                <button
+                  key={cls}
+                  type="button"
+                  onClick={() => setSelectedAssetClass(cls)}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors ${
+                    selectedAssetClass === cls
+                      ? 'bg-cyan-500/20 text-cyan-300'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {cls}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
+        {(universeStatus?.refresh_status === 'failed' || universeStatus?.is_stale) &&
+          universeStatus?.error_message && (
+            <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>
+                Stock ranking update notice: {universeStatus.error_message}. Retaining last valid cached Top-20 universe without fabricating replacements.
+              </span>
+            </div>
+          )}
+
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-          {instrumentsSummary.map((inst) => {
+          {visibleSummary.map((inst) => {
             const isPairSelected = selectedPair === inst.symbol;
+            const ac = inferAssetClass(inst.symbol, inst.asset_class);
 
             const sentimentColor =
               inst.dominant_sentiment === 'Bullish'
@@ -187,16 +250,27 @@ export const SmartTickerDetectionPanel: React.FC<SmartTickerDetectionPanelProps>
                 }`}
               >
                 <div>
-                  <div className="flex items-center justify-between">
-                    <span className="font-extrabold text-sm font-mono text-white tracking-tight group-hover:text-cyan-300 transition-colors">
-                      {inst.symbol}
-                    </span>
-                    <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-bold border ${sentimentColor}`}>
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center gap-1 min-w-0">
+                      {inst.rank != null && (
+                        <span className="text-[10px] font-mono font-bold text-amber-400">#{inst.rank}</span>
+                      )}
+                      <span className="font-extrabold text-sm font-mono text-white tracking-tight group-hover:text-cyan-300 transition-colors truncate">
+                        {inst.symbol}
+                      </span>
+                    </div>
+                    <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-bold border shrink-0 ${sentimentColor}`}>
                       {inst.dominant_sentiment}
                     </span>
                   </div>
-                  <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                    {inst.name}
+                  <div className="text-[10px] text-slate-300 truncate mt-0.5" title={inst.company_name || inst.name}>
+                    {inst.company_name || inst.name}
+                  </div>
+                  <div className="flex items-center justify-between text-[9px] font-mono text-slate-400 mt-1">
+                    <span className="uppercase">{ac}</span>
+                    {ac === 'EQUITY' && inst.market_cap ? (
+                      <span className="text-cyan-300">{formatMarketCap(inst.market_cap)}</span>
+                    ) : null}
                   </div>
                 </div>
 
@@ -267,14 +341,14 @@ export const SmartTickerDetectionPanel: React.FC<SmartTickerDetectionPanelProps>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 text-xs">
           {/* Pair Select */}
           <div className="space-y-1">
-            <span className="text-[10px] font-mono text-slate-400 uppercase block">Forex Pair</span>
+            <span className="text-[10px] font-mono text-slate-400 uppercase block">Instrument</span>
             <select
               value={selectedPair}
               onChange={(e) => setSelectedPair(e.target.value)}
               className="w-full bg-[#0f1b34] border border-[#1e3258] text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none focus:border-cyan-400 font-mono"
             >
-              <option value="ALL">All Pairs ({instrumentsSummary.length})</option>
-              {instrumentsSummary.map((inst) => (
+              <option value="ALL">All Instruments ({visibleSummary.length})</option>
+              {visibleSummary.map((inst) => (
                 <option key={inst.symbol} value={inst.symbol}>
                   {inst.symbol} ({inst.total_mentions})
                 </option>

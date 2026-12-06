@@ -9,17 +9,20 @@ from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional
 import numpy as np
 
-from src.forex_data.base import TIMEFRAME_MINUTES, normalize_forex_symbol
+from src.forex_data.base import TIMEFRAME_MINUTES, get_asset_class, normalize_forex_symbol
 
 DEFAULT_INSTRUMENT_COST_PROFILES: Dict[str, Dict[str, float]] = {
-    "EUR/USD": {"spread_pips": 1.0, "pip_size": 0.0001, "slippage_pips": 0.2, "commission_bps": 0.5, "swap_daily_bps": 0.4},
-    "GBP/USD": {"spread_pips": 1.4, "pip_size": 0.0001, "slippage_pips": 0.3, "commission_bps": 0.5, "swap_daily_bps": 0.4},
-    "USD/JPY": {"spread_pips": 1.2, "pip_size": 0.01, "slippage_pips": 0.3, "commission_bps": 0.5, "swap_daily_bps": 0.5},
-    "AUD/USD": {"spread_pips": 1.5, "pip_size": 0.0001, "slippage_pips": 0.3, "commission_bps": 0.5, "swap_daily_bps": 0.4},
-    "USD/CAD": {"spread_pips": 1.6, "pip_size": 0.0001, "slippage_pips": 0.3, "commission_bps": 0.5, "swap_daily_bps": 0.4},
-    "USD/CHF": {"spread_pips": 1.6, "pip_size": 0.0001, "slippage_pips": 0.3, "commission_bps": 0.5, "swap_daily_bps": 0.4},
-    "NZD/USD": {"spread_pips": 1.8, "pip_size": 0.0001, "slippage_pips": 0.4, "commission_bps": 0.5, "swap_daily_bps": 0.4},
-    "XAU/USD": {"spread_pips": 35.0, "pip_size": 0.01, "slippage_pips": 8.0, "commission_bps": 1.0, "swap_daily_bps": 1.2},
+    "XAUUSD": {"spread_pips": 35.0, "pip_size": 0.01, "slippage_pips": 8.0, "commission_bps": 1.0, "swap_daily_bps": 1.2},
+    "XAGUSD": {"spread_pips": 3.0, "pip_size": 0.01, "slippage_pips": 1.0, "commission_bps": 1.0, "swap_daily_bps": 1.2},
+    "EURUSD": {"spread_pips": 1.0, "pip_size": 0.0001, "slippage_pips": 0.2, "commission_bps": 0.5, "swap_daily_bps": 0.4},
+    "GBPUSD": {"spread_pips": 1.4, "pip_size": 0.0001, "slippage_pips": 0.3, "commission_bps": 0.5, "swap_daily_bps": 0.4},
+}
+_DEFAULT_EQUITY_COST_PROFILE: Dict[str, float] = {
+    "spread_pips": 2.0,
+    "pip_size": 0.01,
+    "slippage_pips": 1.0,
+    "commission_bps": 0.5,
+    "swap_daily_bps": 0.0,
 }
 
 
@@ -50,10 +53,13 @@ class TransactionCostSimulator:
         swap_daily_bps: Optional[float] = None,
     ) -> CostConfig:
         norm_sym = normalize_forex_symbol(symbol)
-        prof = DEFAULT_INSTRUMENT_COST_PROFILES.get(
-            norm_sym,
-            {"spread_pips": 1.5, "pip_size": 0.0001, "slippage_pips": 0.3, "commission_bps": 0.5, "swap_daily_bps": 0.4},
+        ac = get_asset_class(norm_sym)
+        default_prof = (
+            _DEFAULT_EQUITY_COST_PROFILE
+            if ac == "EQUITY"
+            else {"spread_pips": 1.5, "pip_size": 0.0001, "slippage_pips": 0.3, "commission_bps": 0.5, "swap_daily_bps": 0.4}
         )
+        prof = DEFAULT_INSTRUMENT_COST_PROFILES.get(norm_sym, default_prof)
         return CostConfig(
             spread_pips=float(spread_pips if spread_pips is not None else prof["spread_pips"]),
             pip_size=float(prof["pip_size"]),
@@ -63,7 +69,12 @@ class TransactionCostSimulator:
         )
 
     @staticmethod
-    def _compute_series_stats(returns: np.ndarray, active_mask: np.ndarray, timeframe: str) -> Dict[str, Any]:
+    def _compute_series_stats(
+        returns: np.ndarray,
+        active_mask: np.ndarray,
+        timeframe: str,
+        asset_class: str = "FOREX",
+    ) -> Dict[str, Any]:
         if len(returns) == 0:
             return {
                 "cumulative_return_pct": 0.0,
@@ -81,7 +92,9 @@ class TransactionCostSimulator:
         win_rate = float(np.mean(active_rets > 0) * 100.0) if len(active_rets) > 0 else 0.0
 
         tf_min = TIMEFRAME_MINUTES.get(timeframe, 60)
-        bars_per_year = (252.0 * 24.0 * 60.0) / max(tf_min, 1)
+        # US equities trade ~6.5h/day for intraday intervals vs 24h for FX/Metals
+        trading_hours_per_day = 6.5 if (asset_class == "EQUITY" and tf_min < 1440) else 24.0
+        bars_per_year = (252.0 * trading_hours_per_day * 60.0) / max(tf_min, 1)
         std_r = float(np.std(returns))
         sharpe = float((np.mean(returns) / std_r) * np.sqrt(bars_per_year)) if (std_r > 1e-10 and len(active_rets) >= 2) else 0.0
         return {
@@ -107,6 +120,7 @@ class TransactionCostSimulator:
         - Time-scaled swap/financing cost while holding non-zero overnight/swing exposure
         """
         norm_sym = normalize_forex_symbol(symbol)
+        asset_class = get_asset_class(norm_sym)
         cfg = cost_config or self.resolve_cost_config(norm_sym)
 
         n = len(y_true_return)
@@ -145,8 +159,8 @@ class TransactionCostSimulator:
         net_returns = gross_returns - total_bar_costs
 
         active_mask = positions != 0.0
-        gross_stats = self._compute_series_stats(gross_returns, active_mask, timeframe)
-        net_stats = self._compute_series_stats(net_returns, active_mask, timeframe)
+        gross_stats = self._compute_series_stats(gross_returns, active_mask, timeframe, asset_class=asset_class)
+        net_stats = self._compute_series_stats(net_returns, active_mask, timeframe, asset_class=asset_class)
 
         total_cost_drag_pct = round(gross_stats["cumulative_return_pct"] - net_stats["cumulative_return_pct"], 4)
 

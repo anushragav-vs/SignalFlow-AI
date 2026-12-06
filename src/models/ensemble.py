@@ -131,12 +131,14 @@ class ForexPredictionEnsemble(BaseForecaster):
             expected_return = tree_return
 
         # 4. Mathematically Justified Direction Determination
-        # Integrates calibrated multi-class probabilities with expected return and noise threshold tau
         from src.features.targets import TIMEFRAME_DIRECTION_THRESHOLDS
+        from src.forex_data.base import get_asset_class
+        ac = get_asset_class(sym)
         tau = TIMEFRAME_DIRECTION_THRESHOLDS.get(tf, 0.00025)
-        # Adjust tau for Gold (higher volatility asset class)
-        if "XAU" in sym.upper():
+        if ac == "METAL":
             tau = tau * 1.5
+        elif ac == "EQUITY":
+            tau = tau * 4.0
 
         p_bull = probs.get("Bullish", 0.33)
         p_bear = probs.get("Bearish", 0.33)
@@ -170,8 +172,8 @@ class ForexPredictionEnsemble(BaseForecaster):
         target_price_lower = current_price * (1.0 + q10)
         target_price_upper = current_price * (1.0 + q90)
 
-        # Digits precision: 5 for FX (EUR/USD), 2 for Gold (XAU/USD)
-        digits = 2 if "XAU" in sym.upper() else 5
+        # Digits precision: 2 for Metals/Equities, 5 for FX
+        digits = 2 if ac in ("METAL", "EQUITY") else 5
 
         return PredictionResult(
             symbol=sym,

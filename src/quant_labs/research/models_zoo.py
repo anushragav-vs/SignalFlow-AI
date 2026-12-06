@@ -51,8 +51,12 @@ def _apply_return_direction_rule(
     timeframe: str,
 ) -> str:
     tau = TIMEFRAME_DIRECTION_THRESHOLDS.get(timeframe, 0.00025)
-    if "XAU" in symbol.upper():
+    norm_sym = normalize_forex_symbol(symbol)
+    if norm_sym in ("XAUUSD", "XAGUSD"):
         tau *= 1.5
+    elif norm_sym not in ("EURUSD", "GBPUSD"):
+        # Equities have wider intraday return dispersion than FX majors
+        tau *= 3.0
     p_bull = probs.get("Bullish", 0.33)
     p_bear = probs.get("Bearish", 0.33)
     if expected_return > tau and p_bull >= p_bear:
@@ -65,18 +69,16 @@ def _apply_return_direction_rule(
 
 
 def _digits_for(symbol: str) -> int:
-    s = symbol.upper()
-    if "XAU" in s:
-        return 2
-    if "JPY" in s:
-        return 3
-    return 5
+    norm_sym = normalize_forex_symbol(symbol)
+    if norm_sym in ("EURUSD", "GBPUSD"):
+        return 5
+    return 2
 
 
 class NaiveBaselineForecaster(BaseForecaster):
     """Random-walk zero-drift baseline with empirical class prior and return quantiles."""
 
-    def __init__(self, symbol: str = "EUR/USD", timeframe: str = "15m"):
+    def __init__(self, symbol: str = "EURUSD", timeframe: str = "15m"):
         self._symbol = symbol
         self._timeframe = timeframe
         self.version = "v1-naive"
@@ -150,7 +152,7 @@ class NaiveBaselineForecaster(BaseForecaster):
 class LightGBMResearchForecaster(BaseForecaster):
     """Research wrapper reusing production LightGBM classifier, regressor, and quantile models."""
 
-    def __init__(self, symbol: str = "EUR/USD", timeframe: str = "15m", n_estimators: int = 50):
+    def __init__(self, symbol: str = "EURUSD", timeframe: str = "15m", n_estimators: int = 50):
         self._symbol = symbol
         self._timeframe = timeframe
         self.version = "v1-lgbm-research"
@@ -226,7 +228,7 @@ class LightGBMResearchForecaster(BaseForecaster):
 class XGBoostResearchForecaster(BaseForecaster):
     """XGBoost multi-class + return regressor with empirical residual quantile bounds."""
 
-    def __init__(self, symbol: str = "EUR/USD", timeframe: str = "15m", n_estimators: int = 50):
+    def __init__(self, symbol: str = "EURUSD", timeframe: str = "15m", n_estimators: int = 50):
         if not HAS_XGB:
             raise ImportError("xgboost is required for XGBoostResearchForecaster")
         self._symbol = symbol
@@ -350,7 +352,7 @@ class XGBoostResearchForecaster(BaseForecaster):
 class RandomForestResearchForecaster(BaseForecaster):
     """Random Forest classifier & regressor with tree-distribution quantile intervals."""
 
-    def __init__(self, symbol: str = "EUR/USD", timeframe: str = "15m", n_estimators: int = 50):
+    def __init__(self, symbol: str = "EURUSD", timeframe: str = "15m", n_estimators: int = 50):
         self._symbol = symbol
         self._timeframe = timeframe
         self.version = "v1-rf-research"
@@ -466,7 +468,7 @@ class SequenceLSTMForecaster(BaseForecaster):
 
     def __init__(
         self,
-        symbol: str = "EUR/USD",
+        symbol: str = "EURUSD",
         timeframe: str = "15m",
         seq_len: int = 6,
         epochs: int = 20,
