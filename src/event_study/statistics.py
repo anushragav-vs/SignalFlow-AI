@@ -186,9 +186,15 @@ def compute_statistical_summary(
         if len(signed_arr) >= 2 and float(np.std(signed_arr, ddof=1)) > 1e-12:
             consistency = round(float(np.mean(signed_arr) / np.std(signed_arr, ddof=1)), 4)
 
-    # Inferential statistics on aligned/excess series (signed AR if directional subset present, else raw AR)
-    stat_series = signed_arr if (signed_arr is not None and len(signed_arr) > 0 and neutral_cnt == 0) else ar_arr
-    stat_obs = dir_obs if (len(dir_obs) > 0 and neutral_cnt == 0) else valid_obs
+    # Inferential statistics strictly on directional signals (Bullish=+AR, Bearish=-AR).
+    # Neutral articles are never coerced into directional hypotheses unless the slice is 100% Neutral.
+    is_pure_neutral_slice = (n_dir == 0 and neutral_cnt > 0)
+    if n_dir > 0 and signed_arr is not None:
+        stat_series = signed_arr
+        stat_obs = dir_obs
+    else:
+        stat_series = ar_arr
+        stat_obs = valid_obs
     n_stat = len(stat_series)
 
     ci_lo: Optional[float] = None
@@ -225,18 +231,25 @@ def compute_statistical_summary(
         )
 
     eff_p = p_clust if p_clust is not None else p_ttest
-    if n_stat < MIN_SIGNIFICANCE_N or n_eff < MIN_SIGNIFICANCE_N:
+    if is_pure_neutral_slice:
+        sig_status = "non_directional_baseline"
+        conclusion_tier = "non_directional_baseline"
+        is_sig = False
+    elif n_stat < MIN_SIGNIFICANCE_N or n_eff < MIN_SIGNIFICANCE_N:
         sig_status = "insufficient_sample_size"
+        conclusion_tier = "insufficient_sample_size"
         is_sig = False
         warnings.append(
             f"Sample size too small (n={n_stat}, effective clusters={int(n_eff)} < {MIN_SIGNIFICANCE_N}): "
             "statistical significance cannot be claimed."
         )
     elif eff_p is not None and eff_p < alpha:
-        sig_status = "statistically_significant_alpha_0.05"
-        is_sig = True
+        sig_status = "exploratory_unadjusted_alpha_0.05"
+        conclusion_tier = "exploratory_unadjusted_only"
+        is_sig = False  # Promoted to True only after Holm-Bonferroni family correction
     else:
         sig_status = "not_statistically_significant"
+        conclusion_tier = "not_significant"
         is_sig = False
 
     warnings.append("Observational event study association does not imply causal proof.")
@@ -271,7 +284,72 @@ def compute_statistical_summary(
         effective_sample_size=n_eff,
         cluster_adjusted_t_stat=t_clust,
         cluster_adjusted_p_value=p_clust,
+        holm_adjusted_p_value=round(eff_p, 6) if eff_p is not None else None,
+        tests_in_family=1,
+        is_significant_holm=False,
+        conclusion_tier=conclusion_tier,
         significance_status=sig_status,
         is_statistically_significant=is_sig,
         warnings=warnings,
     )
+
+
+def apply_holm_bonferroni_summaries(
+    summaries: List[StatisticalSummary],
+    alpha: float = 0.05,
+) -> None:
+    """
+    Applies step-down Holm-Bonferroni correction across a family of StatisticalSummary
+    hypotheses (e.g., multiple horizons), clearly distinguishing exploratory unadjusted
+    results from family-wise statistically supported findings.
+    """
+    testable = [
+        (idx, s)
+        for idx, s in enumerate(summaries)
+        if s.conclusion_tier not in ("insufficient_sample_size", "non_directional_baseline")
+        and (s.cluster_adjusted_p_value is not None or s.p_value_ttest is not None)
+    ]
+    m = len(testable)
+    if m == 0:
+        for s in summaries:
+            if s.conclusion_tier == "exploratory_unadjusted_only":
+                s.conclusion_tier = "insufficient_sample_size"
+                s.is_statistically_significant = False
+        return
+
+    scored = sorted(
+        [
+            (idx, float(s.cluster_adjusted_p_value if s.cluster_adjusted_p_value is not None else s.p_value_ttest))
+            for idx, s in testable
+        ],
+        key=lambda item: item[1],
+    )
+
+    prev_adj = 0.0
+    rejected = True
+    for rank_0, (idx, raw_p) in enumerate(scored):
+        mult = m - rank_0
+        adj_p = min(1.0, max(prev_adj, raw_p * mult))
+        prev_adj = adj_p
+        s = summaries[idx]
+        s.holm_adjusted_p_value = round(adj_p, 6)
+        s.tests_in_family = m
+        if rejected and adj_p < alpha:
+            s.is_significant_holm = True
+            s.is_statistically_significant = True
+            s.conclusion_tier = "statistically_supported"
+            s.significance_status = f"statistically_supported_holm_m{m}"
+        else:
+            rejected = False
+            s.is_significant_holm = False
+            s.is_statistically_significant = False
+            if raw_p < alpha:
+                s.conclusion_tier = "exploratory_unadjusted_only"
+                s.significance_status = f"exploratory_failed_holm_m{m}"
+                s.warnings.append(
+                    f"Unadjusted p={raw_p:.4f} did not survive Holm-Bonferroni correction across {m} hypotheses "
+                    f"(p_holm={adj_p:.4f}); classify as exploratory only."
+                )
+            else:
+                s.conclusion_tier = "not_significant"
+                s.significance_status = "not_statistically_significant"

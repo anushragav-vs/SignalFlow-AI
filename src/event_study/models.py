@@ -10,7 +10,14 @@ from pydantic import BaseModel, Field
 
 EventWindow = Literal["5m", "15m", "1h", "1d", "5d"]
 SentimentLabel = Literal["Bullish", "Bearish", "Neutral"]
-BenchmarkMethodology = Literal["category_benchmark", "market_model_ols", "raw_zero_drift"]
+BenchmarkMethodology = Literal["category_benchmark", "market_model_ols", "usd_index_adjusted", "raw_zero_drift"]
+ConclusionTier = Literal[
+    "statistically_supported",
+    "exploratory_unadjusted_only",
+    "insufficient_sample_size",
+    "not_significant",
+    "non_directional_baseline",
+]
 
 EVENT_WINDOWS: Tuple[EventWindow, ...] = ("5m", "15m", "1h", "1d", "5d")
 
@@ -163,6 +170,10 @@ class StatisticalSummary(BaseModel):
     effective_sample_size: float = 0.0
     cluster_adjusted_t_stat: Optional[float] = None
     cluster_adjusted_p_value: Optional[float] = None
+    holm_adjusted_p_value: Optional[float] = None
+    tests_in_family: int = 1
+    is_significant_holm: bool = False
+    conclusion_tier: ConclusionTier = "insufficient_sample_size"
 
     significance_status: str = "insufficient_sample_size"
     is_statistically_significant: bool = False
@@ -187,6 +198,9 @@ class BreakdownRow(BaseModel):
     false_positive_rate: Optional[float] = None
     signal_consistency: Optional[float] = None
     p_value_ttest: Optional[float] = None
+    cluster_adjusted_p_value: Optional[float] = None
+    holm_adjusted_p_value: Optional[float] = None
+    conclusion_tier: ConclusionTier = "insufficient_sample_size"
     significance_status: str = "insufficient_sample_size"
 
 

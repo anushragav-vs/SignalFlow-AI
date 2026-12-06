@@ -12,6 +12,7 @@ from src.event_study.models import (
     WINDOW_TO_CANDLE_SPEC,
     BenchmarkMethodology,
     BreakdownRow,
+    ConclusionTier,
     EventReturnObservation,
     EventStudyRunConfig,
     EventStudyRunSummary,
@@ -24,7 +25,11 @@ from src.event_study.models import (
 from src.event_study.repository import EventStudyRepository
 from src.event_study.returns_calculator import EventReturnsCalculator
 from src.event_study.service import EventStudyService
-from src.event_study.statistics import MIN_SIGNIFICANCE_N, compute_statistical_summary
+from src.event_study.statistics import (
+    MIN_SIGNIFICANCE_N,
+    apply_holm_bonferroni_summaries,
+    compute_statistical_summary,
+)
 
 __all__ = [
     "BENCHMARK_SPEC_BY_ASSET_CLASS",
@@ -36,6 +41,7 @@ __all__ = [
     "BenchmarkBar",
     "BenchmarkMethodology",
     "BreakdownRow",
+    "ConclusionTier",
     "EventReturnObservation",
     "EventReturnsCalculator",
     "EventStudyAnalyzer",
@@ -49,6 +55,7 @@ __all__ = [
     "NormalizedNewsEvent",
     "SentimentLabel",
     "StatisticalSummary",
+    "apply_holm_bonferroni_summaries",
     "build_car_series",
     "classify_confidence_bucket",
     "compute_statistical_summary",

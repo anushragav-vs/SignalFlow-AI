@@ -842,7 +842,13 @@ export interface QuantValidationSummaryResponse {
 
 // Historical News Event Study & Signal Effectiveness Types
 export type EventWindow = '5m' | '15m' | '1h' | '1d' | '5d';
-export type EventBenchmarkMethodology = 'category_benchmark' | 'market_model_ols' | 'raw_zero_drift';
+export type EventBenchmarkMethodology = 'category_benchmark' | 'market_model_ols' | 'usd_index_adjusted' | 'raw_zero_drift';
+export type EventConclusionTier =
+  | 'statistically_supported'
+  | 'exploratory_unadjusted_only'
+  | 'insufficient_sample_size'
+  | 'not_significant'
+  | 'non_directional_baseline';
 
 export interface EventStudyStatisticalSummary {
   total_matched_events: number;
@@ -874,6 +880,10 @@ export interface EventStudyStatisticalSummary {
   effective_sample_size: number;
   cluster_adjusted_t_stat: number | null;
   cluster_adjusted_p_value: number | null;
+  holm_adjusted_p_value?: number | null;
+  tests_in_family?: number;
+  is_significant_holm?: boolean;
+  conclusion_tier?: EventConclusionTier;
   significance_status: string;
   is_statistically_significant: boolean;
   warnings: string[];
@@ -895,6 +905,9 @@ export interface EventStudyBreakdownRow {
   false_positive_rate: number | null;
   signal_consistency: number | null;
   p_value_ttest: number | null;
+  cluster_adjusted_p_value?: number | null;
+  holm_adjusted_p_value?: number | null;
+  conclusion_tier?: EventConclusionTier;
   significance_status: string;
 }
 

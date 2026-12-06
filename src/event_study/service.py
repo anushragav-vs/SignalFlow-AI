@@ -150,13 +150,18 @@ class EventStudyService:
                 candles_cache[(sym, tf)] = self._load_asset_candles(sym, tf, refresh=cfg.refresh_market_data)
 
             bench_cache: Dict[tuple, tuple] = {}
-            if cfg.benchmark_methodology != "raw_zero_drift":
-                ac_tfs = {
-                    (ev.asset_class, WINDOW_TO_CANDLE_SPEC[w][0])
-                    for ev in events
-                    for w in cfg.windows
-                }
-                for ac, tf in sorted(ac_tfs):
+            for ev in events:
+                ac = ev.asset_class
+                needs_series = (
+                    (ac == "EQUITY" and cfg.benchmark_methodology in ("category_benchmark", "market_model_ols", "usd_index_adjusted"))
+                    or (ac in ("FOREX", "METAL") and cfg.benchmark_methodology in ("usd_index_adjusted", "market_model_ols"))
+                )
+                if not needs_series:
+                    continue
+                for w in cfg.windows:
+                    tf = WINDOW_TO_CANDLE_SPEC[w][0]
+                    if (ac, tf) in bench_cache:
+                        continue
                     if self.allow_network_fetch or cfg.refresh_market_data:
                         bench_cache[(ac, tf)] = self.benchmark_provider.get_benchmark_series(
                             asset_class=ac,
@@ -165,7 +170,7 @@ class EventStudyService:
                         )
                     else:
                         spec = self.benchmark_provider.get_benchmark_spec(ac)
-                        bsym = spec["benchmark_symbol"]
+                        bsym = spec.get("series_symbol") or spec["benchmark_symbol"]
                         bench_cache[(ac, tf)] = (bsym, self.benchmark_provider.load_cached_bars(bsym, tf))
 
             observations: List[EventReturnObservation] = []
@@ -173,10 +178,7 @@ class EventStudyService:
                 for w in cfg.windows:
                     tf = WINDOW_TO_CANDLE_SPEC[w][0]
                     c_list = candles_cache.get((ev.canonical_symbol, tf), [])
-                    if cfg.benchmark_methodology == "raw_zero_drift":
-                        b_sym, b_bars = None, []
-                    else:
-                        b_sym, b_bars = bench_cache.get((ev.asset_class, tf), (None, []))
+                    b_sym, b_bars = bench_cache.get((ev.asset_class, tf), (None, []))
                     obs = self.calculator.compute_observation(
                         event=ev,
                         window=w,

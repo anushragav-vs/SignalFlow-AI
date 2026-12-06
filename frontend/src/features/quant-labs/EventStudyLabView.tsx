@@ -161,8 +161,9 @@ export const EventStudyLabView: React.FC<EventStudyLabViewProps> = ({
               onChange={(e) => onChangeBenchmarkMethodology(e.target.value as EventBenchmarkMethodology)}
               className="px-2.5 py-1.5 rounded-lg bg-[#0d1627] border border-[#1e2f4d] text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-500"
             >
-              <option value="category_benchmark">Category Benchmark (SPY / Inv-DXY)</option>
-              <option value="market_model_ols">OLS Market Model (Pre-Event)</option>
+              <option value="category_benchmark">Category Benchmark (SPY Eq / Zero-Drift FX)</option>
+              <option value="market_model_ols">OLS Market Model (Pre-Event Beta)</option>
+              <option value="usd_index_adjusted">USD Index Adjusted (1 / DX-Y.NYB)</option>
               <option value="raw_zero_drift">Raw Return (Zero-Drift Baseline)</option>
             </select>
 
@@ -353,17 +354,25 @@ export const EventStudyLabView: React.FC<EventStudyLabViewProps> = ({
             </div>
 
             <div className="p-3 rounded-xl bg-[#090f1d] border border-[#16233b]">
-              <div className="text-[10px] font-mono uppercase text-slate-400">Validation (Cluster p)</div>
+              <div className="text-[10px] font-mono uppercase text-slate-400">Validation (Holm / Cluster)</div>
               <div
                 className={`text-sm font-bold font-mono mt-1 ${
                   summary.is_statistically_significant ? 'text-emerald-400' : 'text-amber-300'
                 }`}
               >
-                {summary.is_statistically_significant ? 'SIGNIFICANT' : 'NOT SIGNIFICANT'}
+                {summary.conclusion_tier === 'statistically_supported'
+                  ? 'SUPPORTED'
+                  : summary.conclusion_tier === 'exploratory_unadjusted_only'
+                  ? 'EXPLORATORY ONLY'
+                  : summary.conclusion_tier === 'non_directional_baseline'
+                  ? 'NON-DIRECTIONAL'
+                  : summary.is_statistically_significant
+                  ? 'SUPPORTED'
+                  : 'NOT SIGNIFICANT'}
               </div>
               <div className="text-[10px] text-slate-500">
-                t={fmtNum(summary.cluster_adjusted_t_stat ?? summary.t_statistic, 2)}, p=
-                {fmtNum(summary.cluster_adjusted_p_value ?? summary.p_value_ttest, 4)}
+                t={fmtNum(summary.cluster_adjusted_t_stat ?? summary.t_statistic, 2)}, p_holm=
+                {fmtNum(summary.holm_adjusted_p_value ?? summary.cluster_adjusted_p_value ?? summary.p_value_ttest, 4)}
               </div>
             </div>
           </div>

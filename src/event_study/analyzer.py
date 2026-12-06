@@ -18,16 +18,19 @@ from src.event_study.models import (
     StatisticalSummary,
     WINDOW_LABELS,
 )
-from src.event_study.statistics import compute_statistical_summary
+from src.event_study.statistics import (
+    apply_holm_bonferroni_summaries,
+    compute_statistical_summary,
+)
 
 
 def _summary_to_breakdown(
     group_key: str,
     group_label: str,
     group_obs: Sequence[EventReturnObservation],
-) -> BreakdownRow:
+) -> tuple[BreakdownRow, StatisticalSummary]:
     stats = compute_statistical_summary(group_obs, primary_only=True)
-    return BreakdownRow(
+    row = BreakdownRow(
         group_key=group_key,
         group_label=group_label,
         event_count=stats.independent_events,
@@ -43,8 +46,12 @@ def _summary_to_breakdown(
         false_positive_rate=stats.false_positive_rate,
         signal_consistency=stats.signal_consistency,
         p_value_ttest=stats.p_value_ttest,
+        cluster_adjusted_p_value=stats.cluster_adjusted_p_value,
+        holm_adjusted_p_value=stats.holm_adjusted_p_value,
+        conclusion_tier=stats.conclusion_tier,
         significance_status=stats.significance_status,
     )
+    return row, stats
 
 
 def _group_breakdown(
@@ -65,10 +72,15 @@ def _group_breakdown(
     else:
         ordered = sorted(buckets.keys())
 
-    return [
-        _summary_to_breakdown(k, label_fn(k) if label_fn else k, buckets[k])
-        for k in ordered
-    ]
+    pairs = [_summary_to_breakdown(k, label_fn(k) if label_fn else k, buckets[k]) for k in ordered]
+    rows = [p[0] for p in pairs]
+    summaries = [p[1] for p in pairs]
+    apply_holm_bonferroni_summaries(summaries)
+    for row, summary in zip(rows, summaries):
+        row.holm_adjusted_p_value = summary.holm_adjusted_p_value
+        row.conclusion_tier = summary.conclusion_tier
+        row.significance_status = summary.significance_status
+    return rows
 
 
 def build_car_series(
@@ -124,9 +136,10 @@ class EventStudyAnalyzer:
 
     @staticmethod
     def analyze(observations: Sequence[EventReturnObservation]) -> Dict[str, Any]:
-        overall_summary = compute_statistical_summary(observations, primary_only=True)
+        windows_present = [
+            w for w in ("5m", "15m", "1h", "1d", "5d") if any(o.event_window == w for o in observations)
+        ] + sorted({o.event_window for o in observations if o.event_window not in ("5m", "15m", "1h", "1d", "5d")})
 
-        windows_present = sorted({o.event_window for o in observations})
         window_summaries: Dict[str, StatisticalSummary] = {}
         car_series: Dict[str, List[Dict[str, Any]]] = {}
         for w in windows_present:
@@ -134,23 +147,37 @@ class EventStudyAnalyzer:
             window_summaries[w] = compute_statistical_summary(w_obs, primary_only=True)
             car_series[w] = build_car_series(observations, w)
 
+        # Apply Holm-Bonferroni correction strictly across independent horizon hypotheses
+        if windows_present:
+            apply_holm_bonferroni_summaries([window_summaries[w] for w in windows_present])
+
+        # Use a single canonical reference horizon ('1h' if present, else first window)
+        # for overall_summary and non-window breakdowns so events are NEVER counted 5x across windows.
+        ref_window = "1h" if "1h" in window_summaries else (windows_present[0] if windows_present else None)
+        if ref_window is not None:
+            overall_summary = window_summaries[ref_window]
+            ref_obs = [o for o in observations if o.event_window == ref_window]
+        else:
+            overall_summary = compute_statistical_summary(observations, primary_only=True)
+            ref_obs = list(observations)
+
         breakdowns = {
             "by_sentiment": _group_breakdown(
-                observations,
+                ref_obs,
                 lambda o: o.sentiment,
                 sort_keys=["Bullish", "Bearish", "Neutral"],
             ),
             "by_confidence_bucket": _group_breakdown(
-                observations,
+                ref_obs,
                 lambda o: o.confidence_bucket,
                 sort_keys=["0.50-0.65", "0.65-0.80", "0.80-0.90", "0.90-1.00", "<0.50"],
             ),
             "by_instrument": _group_breakdown(
-                observations,
+                ref_obs,
                 lambda o: o.canonical_symbol,
             ),
             "by_event_category": _group_breakdown(
-                observations,
+                ref_obs,
                 lambda o: o.event_category or "uncategorized",
             ),
             "by_window": _group_breakdown(
@@ -160,29 +187,32 @@ class EventStudyAnalyzer:
                 sort_keys=["5m", "15m", "1h", "1d", "5d"],
             ),
             "by_period": _group_breakdown(
-                observations,
+                ref_obs,
                 lambda o: o.event_timestamp[:7] if o.event_timestamp else "unknown",
             ),
         }
 
         methodology = {
             "return_formula": "R_asset = (P_exit / P_entry) - 1; R_benchmark = (B_exit / B_entry) - 1; AR = R_asset - R_benchmark; CAR = sum(AR_i)",
+            "reference_horizon": ref_window,
             "entry_rule": "First complete market bar opening strictly after UTC news publication (or first session close strictly after publication for daily windows).",
             "benchmark_policy": {
-                "EQUITY": "SPY (SPDR S&P 500 ETF proxy)",
-                "FOREX": "Inverse Broad USD Index (1 / DX-Y.NYB) or Zero-Drift Baseline",
-                "METAL": "Inverse Broad USD Index (1 / DX-Y.NYB) or Zero-Drift Baseline",
+                "EQUITY": "SPY (SPDR S&P 500 ETF proxy; note top-20 mega-caps represent ~45-50% SPY weight; use market_model_ols for beta adjustment)",
+                "FOREX": "Zero-Drift Random-Walk Null by default (avoids ~69.5% EUR+GBP mechanical overlap inside ICE DXY; optional usd_index_adjusted via 1/DX-Y.NYB)",
+                "METAL": "Zero-Drift Baseline by default (never US equities; optional usd_index_adjusted via 1/DX-Y.NYB)",
             },
-            "neutral_handling": "Neutral articles are tracked for volatility/baseline context only and excluded from directional accuracy and false-positive rate.",
-            "deduplication": "Repeated/syndicated headlines per instrument inside the configured overlap window are grouped and only the earliest primary publication enters summary statistics.",
-            "significance_guard": "Requires N >= 10 independent non-overlapping symbol-time clusters before claiming significance at alpha=0.05.",
+            "neutral_handling": "Neutral articles are tracked strictly as a non-directional baseline and excluded from directional accuracy, false-positive rate, and directional t-tests.",
+            "deduplication": "Repeated/syndicated headlines per instrument inside the configured overlap window are grouped and only the earliest primary publication enters inference.",
+            "multiple_testing_correction": "Holm-Bonferroni step-down correction applied across multi-horizon hypotheses and each stratified breakdown family after symbol-time clustering.",
+            "significance_guard": "Requires N >= 10 independent non-overlapping symbol-time clusters AND p_holm < 0.05 before statistically_supported status.",
         }
 
         limitations = [
-            "Simplified single-factor market / USD-index benchmark models do not control for sector rotation, earnings seasonality, or concurrent macro releases.",
-            "On systemic USD macro announcements (FOMC, CPI, NFP), inverse DXY also reacts to the same shock, partially absorbing USD move into R_benchmark.",
+            "Simplified single-factor market / random-walk benchmarks do not control for sector rotation, earnings seasonality, or concurrent macro releases.",
+            "Top-20 US mega-cap equities account for a large share of SPY market cap weight (~45-50%), creating partial index self-overlap under raw SPY subtraction.",
+            "If usd_index_adjusted (1/DX-Y.NYB) is selected for EURUSD or GBPUSD, EUR (~57.6%) and GBP (~11.9%) weights inside DXY introduce mechanical component overlap.",
             "Historical SignalFlow AI news archives span recent collection dates; intraday Yahoo bars are limited to ~60 calendar days and US cash equity sessions (09:30-16:00 ET).",
-            "Observed historical abnormal returns reflect post-event statistical association only and never imply causal proof or future predictive performance.",
+            "Observed historical abnormal returns reflect post-event statistical association only and never demonstrate trading profitability or causal proof.",
         ]
 
         return {

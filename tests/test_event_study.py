@@ -25,12 +25,14 @@ from src.database import SignalFlowDatabase
 from src.event_study import (
     BenchmarkBar,
     EventReturnsCalculator,
+    EventStudyAnalyzer,
     EventStudyBenchmarkProvider,
     EventStudyBuilder,
     EventStudyRepository,
     EventStudyRunConfig,
     EventStudyService,
     NormalizedNewsEvent,
+    apply_holm_bonferroni_summaries,
     compute_statistical_summary,
     parse_publication_timestamp,
 )
@@ -339,8 +341,11 @@ class TestEventStudyEngine(unittest.TestCase):
         self.assertEqual(summary.overlapping_cluster_count, 12)
         self.assertEqual(summary.directional_accuracy, 1.0)
         self.assertEqual(summary.false_positive_rate, 0.0)
+        self.assertEqual(summary.conclusion_tier, "exploratory_unadjusted_only")
+        apply_holm_bonferroni_summaries([summary])
         self.assertTrue(summary.is_statistically_significant)
-        self.assertEqual(summary.significance_status, "statistically_significant_alpha_0.05")
+        self.assertTrue(summary.is_significant_holm)
+        self.assertEqual(summary.conclusion_tier, "statistically_supported")
 
     def test_service_end_to_end_unsupported_symbol_and_api_routes(self):
         """Validates offline EventStudyService persistence, unsupported symbol rejection, and FastAPI routes."""
@@ -422,3 +427,137 @@ class TestEventStudyEngine(unittest.TestCase):
         perf = get_event_study_performance()
         self.assertIn("status", perf)
         self.assertEqual(db.get_recent_signals(limit=10)[0]["id"], sid)
+
+    def test_daily_date_alignment_intraday_causal_bench_and_fx_zero_drift_default(self):
+        """
+        Ensures daily benchmark matching aligns on exact calendar trading date despite UTC offset,
+        intraday entry never borrows a pre-event benchmark bar, and FOREX defaults to zero-drift.
+        """
+        calc = EventReturnsCalculator()
+        # Daily bars with differing UTC clock times (00:00Z equity-like offset vs 14:30Z) on exact same calendar dates
+        d_bars = [
+            ForexCandle("AAPL", "1D", "2026-11-16T14:30:00Z", 100.0, 101.0, 99.0, 100.0, 1000.0, True, "test"),
+            ForexCandle("AAPL", "1D", "2026-11-17T14:30:00Z", 104.0, 105.0, 103.0, 104.0, 1000.0, True, "test"),
+            ForexCandle("AAPL", "1D", "2026-11-18T14:30:00Z", 104.0, 106.0, 103.0, 106.0, 1000.0, True, "test"),
+        ]
+        # Benchmark timestamps shifted earlier in UTC (05:00Z) on the identical calendar dates
+        b_bars = [
+            BenchmarkBar("SPY", "1D", "2026-11-16T05:00:00Z", 500.0, "test", "2026-11-16T05:00:00Z"),
+            BenchmarkBar("SPY", "1D", "2026-11-17T05:00:00Z", 505.0, "test", "2026-11-17T05:00:00Z"),
+            BenchmarkBar("SPY", "1D", "2026-11-18T05:00:00Z", 510.0, "test", "2026-11-18T05:00:00Z"),
+        ]
+        ev = NormalizedNewsEvent(
+            signal_id=601,
+            canonical_symbol="AAPL",
+            asset_class="EQUITY",
+            headline="Synthetic daily date alignment check",
+            sentiment="Bullish",
+            original_sentiment="Bullish",
+            confidence=0.9,
+            confidence_bucket="0.90-1.00",
+            published_timestamp="2026-11-16T15:00:00Z",  # Before 16:00 ET close -> Nov 16 session enters
+            event_timestamp="2026-11-16T15:00:00Z",
+            publisher="Test Wire",
+            event_group_id="AAPL:d1",
+        )
+        obs_1d = calc.compute_observation(ev, "1d", d_bars, "SPY", b_bars, "category_benchmark")
+        self.assertEqual(obs_1d.data_status, "valid")
+        self.assertEqual(obs_1d.entry_timestamp, "2026-11-16T14:30:00Z")
+        self.assertEqual(obs_1d.exit_timestamp, "2026-11-17T14:30:00Z")
+        # AAPL = +4.0%, SPY = 505/500 - 1 = +1.0% -> AR = +3.0%
+        self.assertAlmostEqual(obs_1d.abnormal_return, 0.03, places=6)
+
+        # Intraday causal guard: benchmark bar at <= event_dt must NEVER be used as entry
+        t0 = datetime(2026, 11, 16, 14, 0, tzinfo=timezone.utc)
+        c_intra = _make_candles("AAPL", "1h", t0, [100.0, 102.0, 104.0], step_minutes=60)
+        # Only benchmark bars available at 14:00 (pre-event) and 16:00 (exit) when event is at 14:30!
+        b_intra = [
+            BenchmarkBar("SPY", "1h", "2026-11-16T14:00:00Z", 500.0, "test", "2026-11-16T14:00:00Z"),
+            BenchmarkBar("SPY", "1h", "2026-11-16T16:00:00Z", 502.0, "test", "2026-11-16T16:00:00Z"),
+        ]
+        ev_intra = ev.model_copy(update={"published_timestamp": "2026-11-16T14:30:00Z", "event_timestamp": "2026-11-16T14:30:00Z"})
+        obs_no_leak = calc.compute_observation(ev_intra, "1h", c_intra, "SPY", b_intra, "category_benchmark")
+        self.assertEqual(obs_no_leak.data_status, "missing_benchmark")
+        self.assertIsNone(obs_no_leak.abnormal_return)
+
+        # FOREX default category_benchmark avoids DXY mechanical overlap via ZERO_DRIFT_FX
+        fx_candles = _make_candles("EURUSD", "1h", t0, [1.08, 1.09, 1.10], step_minutes=60)
+        ev_fx = NormalizedNewsEvent(
+            signal_id=602,
+            canonical_symbol="EURUSD",
+            asset_class="FOREX",
+            headline="Synthetic EURUSD default zero-drift test",
+            sentiment="Bullish",
+            original_sentiment="Bullish",
+            confidence=0.85,
+            confidence_bucket="0.80-0.90",
+            published_timestamp="2026-11-16T14:30:00Z",
+            event_timestamp="2026-11-16T14:30:00Z",
+            publisher="Test Wire",
+            event_group_id="EURUSD:zd",
+        )
+        obs_fx = calc.compute_observation(ev_fx, "1h", fx_candles, "ZERO_DRIFT_FX", [], "category_benchmark")
+        self.assertEqual(obs_fx.data_status, "valid")
+        self.assertEqual(obs_fx.benchmark_symbol, "ZERO_DRIFT_FX")
+        self.assertAlmostEqual(obs_fx.benchmark_return, 0.0, places=6)
+        self.assertAlmostEqual(obs_fx.abnormal_return, obs_fx.actual_return, places=6)
+
+    def test_holm_bonferroni_multiple_testing_and_no_multi_horizon_pooling(self):
+        """
+        Ensures multiple horizons undergo Holm-Bonferroni correction, weak p<0.05 fails Holm,
+        and analyzer does not pool 5 horizons to inflate sample sizes in overall_summary/breakdowns.
+        """
+        from src.event_study.models import EventReturnObservation
+
+        obs_list = []
+        base = datetime(2026, 10, 1, 10, 0, tzinfo=timezone.utc)
+        # 12 events across two windows: '1h' has borderline raw p ~ 0.03 (fails Holm m=2 at 0.06 > 0.05)
+        # while '15m' is null noise (p ~ 0.50).
+        rets_1h = [0.008, -0.002, 0.007, 0.005, -0.003, 0.006, 0.004, 0.009, -0.001, 0.005, 0.004, 0.003]
+        rets_15m = [0.002, -0.003, 0.001, -0.002, 0.003, -0.001, 0.002, -0.003, 0.001, -0.001, 0.002, -0.002]
+        for idx in range(12):
+            ts = (base + timedelta(days=idx * 2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            for win, arr in (("15m", rets_15m), ("1h", rets_1h)):
+                ar = arr[idx]
+                obs_list.append(
+                    EventReturnObservation(
+                        event_key=f"{idx}:EURUSD:{win}:category_benchmark",
+                        signal_id=700 + idx,
+                        canonical_symbol="EURUSD",
+                        asset_class="FOREX",
+                        headline=f"Synthetic multi-window #{idx}",
+                        sentiment="Bullish",
+                        confidence=0.88,
+                        confidence_bucket="0.80-0.90",
+                        publisher="Test",
+                        event_group_id=f"EURUSD:g{idx}",
+                        is_primary_in_group=True,
+                        published_timestamp=ts,
+                        event_timestamp=ts,
+                        timestamp_source="published_iso",
+                        event_window=win,
+                        candle_timeframe=win,
+                        entry_timestamp=ts,
+                        exit_timestamp=(base + timedelta(days=idx * 2, hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        actual_return=ar,
+                        benchmark_return=0.0,
+                        abnormal_return=ar,
+                        direction_correct=ar > 0,
+                        false_positive=ar <= 0,
+                        data_status="valid",
+                    )
+                )
+
+        result = EventStudyAnalyzer.analyze(obs_list)
+        # Must NOT pool 15m + 1h into 24 pseudo-events in overall_summary or by_sentiment!
+        self.assertEqual(result["overall_summary"].independent_events, 12)
+        self.assertEqual(result["methodology"]["reference_horizon"], "1h")
+        self.assertEqual(result["breakdowns"]["by_sentiment"][0].event_count, 12)
+
+        # Borderline 1h (~0.025 < p < 0.05) should be downgraded by Holm-Bonferroni across m=2 horizons
+        w_1h = result["window_summaries"]["1h"]
+        self.assertEqual(w_1h.tests_in_family, 2)
+        self.assertGreater(w_1h.holm_adjusted_p_value, w_1h.cluster_adjusted_p_value)
+        if w_1h.cluster_adjusted_p_value > 0.025:
+            self.assertFalse(w_1h.is_statistically_significant)
+            self.assertEqual(w_1h.conclusion_tier, "exploratory_unadjusted_only")

@@ -80,19 +80,35 @@ def _match_benchmark_bar(
     bench_dts: Sequence[datetime],
     bench_bars: Sequence[BenchmarkBar],
     max_tolerance_sec: int,
+    timeframe: str = "1h",
+    min_dt_exclusive: Optional[datetime] = None,
 ) -> Optional[BenchmarkBar]:
     """
-    Matches benchmark observation closest to target_dt within tolerance without
-    ever borrowing a future bar from strictly earlier/later regimes improperly.
-    For entry, never matches before target_dt if a small lag exists unless within bar width.
+    Matches benchmark observation cleanly to target_dt:
+      - For daily ('1D') bars: strictly matches identical trading calendar date
+        in UTC/NY date space so timezone clock offsets across providers never
+        mismatch adjacent dates across holidays/weekends.
+      - For intraday bars: requires strictly causal ordering (b_dt > min_dt_exclusive
+        when provided) and shortest distance within tolerance.
     """
     if not bench_dts:
         return None
+
+    if timeframe == "1D":
+        target_date = target_dt.date()
+        for b_dt, bar in zip(bench_dts, bench_bars):
+            if b_dt.date() == target_date:
+                return bar
+        return None
+
     pos = bisect_left(bench_dts, target_dt)
     candidates: List[Tuple[float, BenchmarkBar]] = []
     for idx in (pos - 1, pos, pos + 1):
         if 0 <= idx < len(bench_dts):
-            diff = abs((bench_dts[idx] - target_dt).total_seconds())
+            b_dt = bench_dts[idx]
+            if min_dt_exclusive is not None and b_dt <= min_dt_exclusive:
+                continue
+            diff = abs((b_dt - target_dt).total_seconds())
             if diff <= max_tolerance_sec:
                 candidates.append((diff, bench_bars[idx]))
     if not candidates:
@@ -108,6 +124,7 @@ def _estimate_pre_event_ols_market_model(
     bench_dts: Sequence[datetime],
     bench_bars: Sequence[BenchmarkBar],
     tolerance_sec: int,
+    timeframe: str = "1h",
     lookback: int = 60,
     min_pairs: int = 20,
 ) -> Optional[Tuple[float, float]]:
@@ -126,8 +143,8 @@ def _estimate_pre_event_ols_market_model(
         curr_c = asset_candles[idx].close
         if prev_c <= 0 or curr_c <= 0:
             continue
-        b_prev = _match_benchmark_bar(asset_dts[idx - 1], bench_dts, bench_bars, tolerance_sec)
-        b_curr = _match_benchmark_bar(asset_dts[idx], bench_dts, bench_bars, tolerance_sec)
+        b_prev = _match_benchmark_bar(asset_dts[idx - 1], bench_dts, bench_bars, tolerance_sec, timeframe=timeframe)
+        b_curr = _match_benchmark_bar(asset_dts[idx], bench_dts, bench_bars, tolerance_sec, timeframe=timeframe)
         if b_prev is None or b_curr is None or b_prev.close <= 0 or b_curr.close <= 0:
             continue
         r_asset.append((curr_c / prev_c) - 1.0)
@@ -279,7 +296,16 @@ class EventReturnsCalculator:
         base_obs.actual_return = round(float(actual_ret), 8)
 
         # Benchmark alignment & Abnormal Return calculation
-        if methodology == "raw_zero_drift":
+        use_zero_drift = (
+            methodology == "raw_zero_drift"
+            or (methodology == "category_benchmark" and event.asset_class in ("FOREX", "METAL"))
+        )
+        if use_zero_drift:
+            base_obs.benchmark_symbol = (
+                "ZERO_DRIFT"
+                if methodology == "raw_zero_drift"
+                else ("ZERO_DRIFT_FX" if event.asset_class == "FOREX" else "ZERO_DRIFT_METAL")
+            )
             bench_ret = 0.0
             abnormal_ret = actual_ret
         else:
@@ -291,8 +317,24 @@ class EventReturnsCalculator:
             bench_dts = [p[0] for p in b_pairs]
             bench_list = [p[1] for p in b_pairs]
 
-            b_entry = _match_benchmark_bar(entry_dt, bench_dts, bench_list, bench_tolerance_sec)
-            b_exit = _match_benchmark_bar(exit_dt, bench_dts, bench_list, bench_tolerance_sec)
+            # Strict causal entry: benchmark entry must NOT precede ev_dt for intraday bars
+            b_entry = _match_benchmark_bar(
+                entry_dt,
+                bench_dts,
+                bench_list,
+                bench_tolerance_sec,
+                timeframe=timeframe,
+                min_dt_exclusive=ev_dt if timeframe != "1D" else None,
+            )
+            b_entry_dt = _parse_utc(b_entry.timestamp) if b_entry else None
+            b_exit = _match_benchmark_bar(
+                exit_dt,
+                bench_dts,
+                bench_list,
+                bench_tolerance_sec,
+                timeframe=timeframe,
+                min_dt_exclusive=b_entry_dt if timeframe != "1D" else None,
+            )
 
             if b_entry is None or b_exit is None or b_entry.close <= 0:
                 base_obs.data_status = "missing_benchmark"
@@ -314,6 +356,7 @@ class EventReturnsCalculator:
                     bench_dts=bench_dts,
                     bench_bars=bench_list,
                     tolerance_sec=bench_tolerance_sec,
+                    timeframe=timeframe,
                 )
                 if mm is None:
                     base_obs.data_status = "insufficient_pre_event_market_model"

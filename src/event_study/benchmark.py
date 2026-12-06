@@ -24,35 +24,43 @@ logger = logging.getLogger(__name__)
 BENCHMARK_SPEC_BY_ASSET_CLASS: Dict[str, Dict[str, Any]] = {
     "EQUITY": {
         "benchmark_symbol": "SPY",
+        "series_symbol": "SPY",
         "yahoo_ticker": "SPY",
         "invert_price": False,
+        "uses_zero_drift_default": False,
         "label": "SPDR S&P 500 ETF Trust (US Equity Market Proxy)",
         "methodology_note": (
             "US mega-cap equities are benchmarked against SPY (S&P 500 market return) over the "
-            "identical post-event trading timestamps."
+            "identical post-event trading timestamps or daily close dates. "
+            "Limitation: top-20 US mega-caps carry ~45-50% cap weight in SPY, causing partial "
+            "index self-overlap, and simple spread AR assumes beta=1.0 (use market_model_ols for beta adjustment)."
         ),
     },
     "FOREX": {
-        "benchmark_symbol": "DX-Y.NYB_INV",
+        "benchmark_symbol": "ZERO_DRIFT_FX",
+        "series_symbol": "DX-Y.NYB_INV",
         "yahoo_ticker": "DX-Y.NYB",
         "invert_price": True,
-        "label": "Inverse ICE US Dollar Index (1 / DX-Y.NYB)",
+        "uses_zero_drift_default": True,
+        "label": "Zero-Drift FX Random-Walk Null (Optional 1 / DX-Y.NYB USD Index)",
         "methodology_note": (
-            "EURUSD and GBPUSD are XXX/USD pairs and never benchmarked against US equities. "
-            "Inverse DXY (1 / DX-Y.NYB) aligns directional quote convention (USD weakness = positive). "
-            "Limitation: on broad US macro surprises (FOMC/CPI/NFP), DXY responds alongside EURUSD/GBPUSD, "
-            "so AR isolates currency-specific divergence while R_asset captures total USD impact."
+            "Default category benchmark for EURUSD and GBPUSD uses a Zero-Drift random-walk baseline "
+            "(R_benchmark=0.0 -> AR=R_asset) rather than DXY because EUR (~57.6%) and GBP (~11.9%) "
+            "comprise nearly 70% of ICE DXY, introducing severe mechanical component overlap. "
+            "An optional 'usd_index_adjusted' (1 / DX-Y.NYB) mode is provided separately to isolate cross-currency divergence."
         ),
     },
     "METAL": {
-        "benchmark_symbol": "DX-Y.NYB_INV",
+        "benchmark_symbol": "ZERO_DRIFT_METAL",
+        "series_symbol": "DX-Y.NYB_INV",
         "yahoo_ticker": "DX-Y.NYB",
         "invert_price": True,
-        "label": "Inverse ICE US Dollar Index (1 / DX-Y.NYB)",
+        "uses_zero_drift_default": True,
+        "label": "Zero-Drift Metal Baseline (Optional 1 / DX-Y.NYB USD Index)",
         "methodology_note": (
-            "XAUUSD and XAGUSD are USD-denominated precious metals and never benchmarked against US equities. "
-            "Inverse DXY isolates metal move beyond pure USD denomination effects. "
-            "Limitation: safe-haven demand during systemic shocks moves metals independently of USD."
+            "Default category benchmark for XAUUSD and XAGUSD uses a Zero-Drift baseline (never US equities) "
+            "because precious metals react to real yields and safe-haven demand independently of USD equity indices. "
+            "Optional 'usd_index_adjusted' mode removes broad DXY USD denomination moves."
         ),
     },
 }
@@ -198,7 +206,7 @@ class EventStudyBenchmarkProvider:
         Uses persistent SQLite cache first unless refresh=True or cache is empty.
         """
         spec = self.get_benchmark_spec(asset_class)
-        bench_sym = spec["benchmark_symbol"]
+        bench_sym = spec.get("series_symbol") or spec["benchmark_symbol"]
 
         cached = self.load_cached_bars(bench_sym, timeframe)
         if cached and not refresh:
