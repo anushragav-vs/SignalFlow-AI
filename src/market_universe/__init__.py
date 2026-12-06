@@ -26,6 +26,7 @@ from src.market_universe.stock_ranker import (
     build_equity_aliases,
     clean_company_name,
     company_root_key,
+    normalize_us_exchange,
     parse_market_cap,
 )
 
@@ -47,6 +48,7 @@ __all__ = [
     "DynamicStockRanker",
     "UniverseAutoRefresher",
     "parse_market_cap",
+    "normalize_us_exchange",
     "clean_company_name",
     "company_root_key",
     "build_equity_aliases",

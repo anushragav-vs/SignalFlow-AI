@@ -44,6 +44,8 @@ from src.market_universe import (
     StockRankingProvider,
     UniverseAutoRefresher,
     UniverseInstrument,
+    normalize_us_exchange,
+    parse_market_cap,
 )
 from src.models.base_model import PredictionResult
 from src.pipeline import SignalFlowPipeline
@@ -479,3 +481,125 @@ class TestMarketUniverseStandardization(unittest.TestCase):
             finally:
                 _drive_no_await(cm.__aexit__(None, None, None))
             self.assertFalse(lifespan_refresher.is_running())
+
+    def test_berkshire_exchange_metadata_and_punctuation_provider_mappings(self):
+        """Verifies BRK-A resolves to NYSE with explicit independent canonical/exchange/Yahoo/TwelveData/Nasdaq symbols."""
+        import gc
+        import os
+        import tempfile
+
+        rows = _build_25_us_plus_ineligible_candidates()
+        # Include BRK/A on NYSE ahead of BRK/B
+        rows.append({
+            "symbol": "BRK/A",
+            "raw_symbol": "BRK/A",
+            "name": "Berkshire Hathaway Inc. Class A Common Stock",
+            "market_cap": "$1,268.06B",
+            "market_cap_currency": "USD",
+            "country": "United States",
+            "exchange": "NYSE",
+            "sector": "Finance",
+        })
+        reg = MarketUniverseRegistry()
+        prov = _MockRankingProvider(lambda: rows)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "universe_brk.db")
+            ranker = DynamicStockRanker(registry=reg, db_path=db_path, provider=prov, fallback_provider=None)
+            status = ranker.refresh_universe(force=True)
+            self.assertEqual(status.refresh_status, "fresh")
+
+            brk = reg.get_instrument("BRK-A")
+            self.assertIsNotNone(brk)
+            self.assertEqual(brk.symbol, "BRK-A")
+            self.assertEqual(brk.exchange, "NYSE")
+            self.assertEqual(brk.exchange_symbol, "BRK.A")
+            self.assertEqual(brk.market_cap_currency, "USD")
+            self.assertEqual(brk.market_cap_source, "mock_provider")
+            self.assertTrue(bool(brk.last_verified_at))
+            self.assertEqual(brk.provider_symbols["canonical"], "BRK-A")
+            self.assertEqual(brk.provider_symbols["exchange_symbol"], "BRK.A")
+            self.assertEqual(brk.provider_symbols["yahoo"], "BRK-A")
+            self.assertEqual(brk.provider_symbols["twelvedata"], "BRK.A")
+            self.assertEqual(brk.provider_symbols["nasdaq"], "BRK/A")
+
+            # Verify get_provider_symbol and alias resolution across all punctuation forms
+            for variant in ("BRK-A", "BRK.A", "BRK/A"):
+                self.assertEqual(reg.normalize_symbol(variant), "BRK-A")
+            self.assertEqual(reg.get_provider_symbol("BRK.A", "yahoo"), "BRK-A")
+            self.assertEqual(reg.get_provider_symbol("BRK-A", "twelvedata"), "BRK.A")
+            self.assertEqual(reg.get_provider_symbol("BRK-A", "exchange"), "BRK.A")
+            self.assertEqual(reg.get_provider_symbol("BRK-A", "nasdaq"), "BRK/A")
+
+            # Reload from SQLite cache and confirm exchange + mappings survive intact
+            reg_reloaded = MarketUniverseRegistry()
+            ranker_reloaded = DynamicStockRanker(registry=reg_reloaded, db_path=db_path, provider=prov, fallback_provider=None)
+            brk_reloaded = ranker_reloaded.registry.get_instrument("BRK-A")
+            self.assertIsNotNone(brk_reloaded)
+            self.assertEqual(brk_reloaded.exchange, "NYSE")
+            self.assertEqual(brk_reloaded.exchange_symbol, "BRK.A")
+            self.assertEqual(brk_reloaded.market_cap_currency, "USD")
+            self.assertEqual(brk_reloaded.provider_symbols["twelvedata"], "BRK.A")
+            del ranker_reloaded
+            del ranker
+            gc.collect()
+
+    def test_newly_listed_stocks_and_duplicate_share_classes_do_not_inflate(self):
+        """Preserves valid newly listed US stocks (SPCX, ANT) and deduplicates dual share classes."""
+        rows = _build_25_us_plus_ineligible_candidates()
+        rows.extend([
+            {"symbol": "SPCX", "name": "Space Exploration Technologies Corp.", "market_cap": "1.88356T", "country": "United States", "exchange": "NASDAQ"},
+            {"symbol": "ANT", "name": "Anthropic PBC", "market_cap": "1598.65B", "country": "United States", "exchange": "NASDAQ"},
+            {"symbol": "BRK/A", "name": "Berkshire Hathaway Inc. Class A", "market_cap": 1_268_060_000_000, "country": "United States", "exchange": "NYSE"},
+        ])
+        reg = MarketUniverseRegistry()
+        ranker = DynamicStockRanker(registry=reg, db_path=":memory:", provider=_MockRankingProvider(lambda: rows), fallback_provider=None)
+        ranked, stats = ranker.filter_and_rank(rows, provider_name="nasdaq_screener", max_stocks=20)
+        syms = [r.symbol for r in ranked]
+
+        self.assertEqual(len(ranked), 20)
+        self.assertIn("SPCX", syms)
+        self.assertIn("ANT", syms)
+        self.assertIn("GOOGL", syms)
+        self.assertNotIn("GOOG", syms)
+        self.assertIn("BRK-A", syms)
+        self.assertNotIn("BRK-B", syms)
+        self.assertEqual(stats["rejected_duplicate_company_class"], 2)
+
+        # Ensure BRK-A kept its own cap (not summed with BRK-B)
+        brk_a = next(i for i in ranked if i.symbol == "BRK-A")
+        self.assertAlmostEqual(brk_a.market_cap, 1_268_060_000_000.0, places=2)
+        self.assertEqual(brk_a.exchange, "NYSE")
+
+    def test_invalid_exchange_metadata_and_market_cap_normalization_sorting(self):
+        """Rejects invalid/foreign/OTC exchanges and non-USD caps; verifies normalized unit sorting."""
+        self.assertEqual(normalize_us_exchange("NasdaqGS"), "NASDAQ")
+        self.assertEqual(normalize_us_exchange("NYQ"), "NYSE")
+        self.assertEqual(normalize_us_exchange("NYSE American"), "AMEX")
+        self.assertIsNone(normalize_us_exchange("LSE"))
+        self.assertIsNone(normalize_us_exchange("OTC"))
+        self.assertIsNone(normalize_us_exchange("INVALID"))
+        self.assertIsNone(normalize_us_exchange(""))
+
+        self.assertAlmostEqual(parse_market_cap("$1.85T"), 1_850_000_000_000.0)
+        self.assertAlmostEqual(parse_market_cap("812.08B"), 812_080_000_000.0)
+        self.assertIsNone(parse_market_cap("-100"))
+        self.assertIsNone(parse_market_cap(0))
+
+        rows = _build_25_us_plus_ineligible_candidates()
+        rows.extend([
+            {"symbol": "BADEX", "name": "Bad Exchange Corp.", "market_cap": 9_000_000_000_000, "country": "United States", "exchange": "INVALID"},
+            {"symbol": "OTCEX", "name": "OTC Pink Corp.", "market_cap": 8_000_000_000_000, "country": "United States", "exchange": "OTC"},
+            {"symbol": "UKCO", "name": "London Stock Corp.", "market_cap": 7_000_000_000_000, "country": "United States", "exchange": "LSE"},
+            {"symbol": "EURCAP", "name": "Non-USD Cap Corp.", "market_cap": 7_000_000_000_000, "market_cap_currency": "EUR", "country": "United States", "exchange": "NYSE"},
+        ])
+        reg = MarketUniverseRegistry()
+        ranker = DynamicStockRanker(registry=reg, db_path=":memory:", provider=_MockRankingProvider(lambda: rows), fallback_provider=None)
+        ranked, stats = ranker.filter_and_rank(rows, provider_name="nasdaq_screener", max_stocks=20)
+        syms = [r.symbol for r in ranked]
+        for bad in ("BADEX", "OTCEX", "UKCO", "EURCAP"):
+            self.assertNotIn(bad, syms)
+        self.assertEqual(stats["rejected_invalid_exchange"], 3)
+
+        caps = [r.market_cap for r in ranked]
+        self.assertEqual(caps, sorted(caps, reverse=True))
+        self.assertTrue(all(r.market_cap > 0 and r.market_cap_currency == "USD" for r in ranked))

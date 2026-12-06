@@ -394,16 +394,24 @@ class MarketUniverseRegistry:
         return None
 
     def get_provider_symbol(self, symbol: str, provider: str = "canonical") -> Optional[str]:
-        """Returns the exact ticker string expected by a given market data provider."""
+        """Returns the exact ticker string expected by a given market data provider or exchange."""
         inst = self.get_instrument(symbol)
         if not inst:
             return None
         prov = (provider or "canonical").strip().lower()
+        if prov in ("exchange", "exchange_symbol"):
+            if inst.exchange_symbol:
+                return inst.exchange_symbol
+            if "exchange_symbol" in inst.provider_symbols:
+                return inst.provider_symbols["exchange_symbol"]
+            return inst.symbol.replace("-", ".") if inst.asset_class == "EQUITY" else inst.symbol
         if prov in inst.provider_symbols:
             return inst.provider_symbols[prov]
         if inst.asset_class == "EQUITY":
             if prov == "twelvedata":
                 return inst.symbol.replace("-", ".")
+            if prov == "nasdaq":
+                return inst.symbol.replace("-", "/")
             return inst.symbol
         return inst.symbol
 

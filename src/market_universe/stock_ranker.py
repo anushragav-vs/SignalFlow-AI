@@ -43,10 +43,8 @@ _NON_COMMON_MARKERS = re.compile(
     re.IGNORECASE,
 )
 _EXCHANGE_SUFFIX_NOISE = re.compile(
-    r"\s+(?:"
-    r"Class\s+[A-Z]\s+(?:Common|Capital)\s+Stock|"
-    r"Class\s+[A-Z]\s+Common\s+Shares|"
-    r"Class\s+[A-Z]\s+Stock|"
+    r"(?:,\s*|\s+)(?:"
+    r"Class\s+[A-Z](?:\s+(?:Common|Capital)\s+(?:Stock|Shares)|\s+Stock|\s+Shares)?|"
     r"Common\s+Stock(?:\s*\([A-Z]{2}\))?|"
     r"Capital\s+Stock|"
     r"Ordinary\s+Shares|"
@@ -59,6 +57,50 @@ _CORP_SUFFIX_CLEAN = re.compile(
     re.IGNORECASE,
 )
 _VALID_US_TICKER_RE = re.compile(r"^[A-Z]{1,5}(?:[-.][A-Z])?$")
+
+_US_EXCHANGE_CANONICAL: Dict[str, str] = {
+    "NASDAQ": "NASDAQ",
+    "NMS": "NASDAQ",
+    "NGM": "NASDAQ",
+    "NCM": "NASDAQ",
+    "NASDAQGS": "NASDAQ",
+    "NASDAQGM": "NASDAQ",
+    "NASDAQCM": "NASDAQ",
+    "NASDAQ GLOBAL SELECT": "NASDAQ",
+    "NASDAQ GLOBAL MARKET": "NASDAQ",
+    "NASDAQ CAPITAL MARKET": "NASDAQ",
+    "XNAS": "NASDAQ",
+    "NYSE": "NYSE",
+    "NYQ": "NYSE",
+    "NYS": "NYSE",
+    "XNYS": "NYSE",
+    "NEW YORK STOCK EXCHANGE": "NYSE",
+    "NYSE MKT": "NYSE",
+    "NYSE ARCA": "NYSE",
+    "ARCX": "NYSE",
+    "ARCA": "NYSE",
+    "AMEX": "AMEX",
+    "ASE": "AMEX",
+    "XASE": "AMEX",
+    "NYSE AMERICAN": "AMEX",
+    "BATS": "CBOE",
+    "BZX": "CBOE",
+    "CBOE": "CBOE",
+    "IEX": "IEX",
+}
+
+
+def normalize_us_exchange(raw_exchange: Any) -> Optional[str]:
+    """
+    Normalizes an exchange identifier strictly to a verified US equity listing venue
+    (NASDAQ, NYSE, AMEX, CBOE, IEX). Returns None for invalid, missing, OTC, or foreign venues.
+    """
+    if raw_exchange is None or isinstance(raw_exchange, bool):
+        return None
+    clean = " ".join(str(raw_exchange).strip().upper().split())
+    if not clean:
+        return None
+    return _US_EXCHANGE_CANONICAL.get(clean)
 
 
 class StockRankingProvider(ABC):
@@ -77,10 +119,12 @@ class StockRankingProvider(ABC):
 class NasdaqScreenerProvider(StockRankingProvider):
     """
     Retrieves US-listed equity candidates with live market capitalization from
-    Nasdaq's public JSON screener endpoint (no API key required).
+    Nasdaq's public JSON screener endpoint across all major US exchanges
+    (NASDAQ, NYSE, AMEX) so each company receives its true listing exchange.
     """
 
     URL = "https://api.nasdaq.com/api/screener/stocks"
+    US_EXCHANGES = ("nasdaq", "nyse", "amex")
 
     def __init__(self, timeout_sec: int = 15):
         self.timeout_sec = timeout_sec
@@ -99,40 +143,54 @@ class NasdaqScreenerProvider(StockRankingProvider):
         return "nasdaq_screener"
 
     def fetch_us_equity_candidates(self) -> List[Dict[str, Any]]:
-        resp = requests.get(
-            self.URL,
-            params={"tableonly": "true", "download": "true"},
-            headers=self.headers,
-            timeout=self.timeout_sec,
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-        data = payload.get("data") or {}
-        rows = data.get("rows") or (data.get("table") or {}).get("rows") or []
-        if not isinstance(rows, list) or not rows:
-            raise RuntimeError("Nasdaq screener returned empty or invalid row payload.")
-
         candidates: List[Dict[str, Any]] = []
-        for r in rows:
-            if not isinstance(r, dict):
-                continue
-            url_str = str(r.get("url") or "")
-            exchange = "NASDAQ" if "/market-activity/stocks/" in url_str else "US"
-            candidates.append(
-                {
-                    "symbol": r.get("symbol"),
-                    "name": r.get("name"),
-                    "market_cap": r.get("marketCap"),
-                    "country": r.get("country"),
-                    "exchange": r.get("exchange") or exchange,
-                    "sector": r.get("sector"),
-                    "industry": r.get("industry"),
-                    "security_type": r.get("assetClass") or r.get("type"),
-                    "is_etf": r.get("isEtf"),
-                    "is_fund": r.get("isFund"),
-                    "is_adr": r.get("isAdr"),
-                }
-            )
+        seen_raw_symbols: set[str] = set()
+        session = requests.Session()
+        try:
+            for ex in self.US_EXCHANGES:
+                resp = session.get(
+                    self.URL,
+                    params={"tableonly": "true", "download": "true", "exchange": ex},
+                    headers=self.headers,
+                    timeout=self.timeout_sec,
+                )
+                resp.raise_for_status()
+                payload = resp.json()
+                data = payload.get("data") or {}
+                rows = data.get("rows") or (data.get("table") or {}).get("rows") or []
+                if not isinstance(rows, list):
+                    raise RuntimeError(f"Nasdaq screener returned invalid row payload for exchange={ex}.")
+
+                ex_label = ex.upper()
+                for r in rows:
+                    if not isinstance(r, dict):
+                        continue
+                    raw_sym = str(r.get("symbol") or "").strip().upper()
+                    if not raw_sym or raw_sym in seen_raw_symbols:
+                        continue
+                    seen_raw_symbols.add(raw_sym)
+                    candidates.append(
+                        {
+                            "symbol": r.get("symbol"),
+                            "raw_symbol": raw_sym,
+                            "name": r.get("name"),
+                            "market_cap": r.get("marketCap"),
+                            "market_cap_currency": "USD",
+                            "country": r.get("country"),
+                            "exchange": r.get("exchange") or ex_label,
+                            "sector": r.get("sector"),
+                            "industry": r.get("industry"),
+                            "security_type": r.get("assetClass") or r.get("type"),
+                            "is_etf": r.get("isEtf"),
+                            "is_fund": r.get("isFund"),
+                            "is_adr": r.get("isAdr"),
+                        }
+                    )
+        finally:
+            session.close()
+
+        if not candidates:
+            raise RuntimeError("Nasdaq screener returned empty payload across US exchanges.")
         return candidates
 
 
@@ -182,10 +240,12 @@ class FmpScreenerProvider(StockRankingProvider):
             candidates.append(
                 {
                     "symbol": r.get("symbol"),
+                    "raw_symbol": r.get("symbol"),
                     "name": r.get("companyName") or r.get("name"),
                     "market_cap": r.get("marketCap"),
+                    "market_cap_currency": r.get("currency") or "USD",
                     "country": r.get("country") or "United States",
-                    "exchange": r.get("exchangeShortName") or r.get("exchange") or "US",
+                    "exchange": r.get("exchangeShortName") or r.get("exchange"),
                     "sector": r.get("sector"),
                     "industry": r.get("industry"),
                     "is_etf": r.get("isEtf"),
@@ -238,9 +298,10 @@ def clean_company_name(raw_name: Optional[str], fallback_symbol: str) -> str:
 
 def company_root_key(company_name: str) -> str:
     """Produces a normalized corporate stem for dual-class share deduplication (e.g. GOOGL/GOOG -> 'alphabet')."""
-    stem = _EXCHANGE_SUFFIX_NOISE.sub("", company_name or "").strip()
-    for _ in range(3):
-        next_stem = _CORP_SUFFIX_CLEAN.sub("", stem).strip(" ,.")
+    stem = (company_name or "").strip()
+    for _ in range(4):
+        next_stem = _EXCHANGE_SUFFIX_NOISE.sub("", stem).strip(" ,.")
+        next_stem = _CORP_SUFFIX_CLEAN.sub("", next_stem).strip(" ,.")
         if next_stem == stem:
             break
         stem = next_stem
@@ -339,9 +400,12 @@ class DynamicStockRanker:
                     company_name TEXT NOT NULL,
                     display_name TEXT NOT NULL,
                     exchange TEXT NOT NULL,
+                    exchange_symbol TEXT,
                     sector TEXT,
                     industry TEXT,
                     market_cap REAL NOT NULL,
+                    market_cap_currency TEXT DEFAULT 'USD',
+                    market_cap_source TEXT,
                     rank INTEGER NOT NULL,
                     aliases_json TEXT NOT NULL,
                     provider_symbols_json TEXT NOT NULL,
@@ -350,6 +414,16 @@ class DynamicStockRanker:
                 )
                 """
             )
+            existing_cols = {
+                r[1] for r in conn.execute("PRAGMA table_info(market_universe_cache)").fetchall()
+            }
+            for col_name, col_def in (
+                ("exchange_symbol", "TEXT"),
+                ("market_cap_currency", "TEXT DEFAULT 'USD'"),
+                ("market_cap_source", "TEXT"),
+            ):
+                if col_name not in existing_cols:
+                    conn.execute(f"ALTER TABLE market_universe_cache ADD COLUMN {col_name} {col_def}")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS market_universe_meta (
@@ -410,6 +484,7 @@ class DynamicStockRanker:
         stats = {
             "raw_count": len(raw_candidates),
             "rejected_invalid_symbol": 0,
+            "rejected_invalid_exchange": 0,
             "rejected_duplicate_ticker": 0,
             "rejected_missing_market_cap": 0,
             "rejected_non_us": 0,
@@ -480,7 +555,18 @@ class DynamicStockRanker:
                 stats["rejected_ineligible_security"] += 1
                 continue
 
-            # Validate positive numeric market cap (never fabricate)
+            # Verify valid US listing exchange independently of provider ticker format
+            verified_exchange = normalize_us_exchange(row.get("exchange"))
+            if not verified_exchange:
+                stats["rejected_invalid_exchange"] += 1
+                continue
+
+            # Verify positive numeric USD market capitalization (never fabricate)
+            mcap_currency = str(row.get("market_cap_currency") or "USD").strip().upper()
+            if mcap_currency != "USD":
+                stats["rejected_missing_market_cap"] += 1
+                continue
+
             mcap = parse_market_cap(row.get("market_cap"))
             if mcap is None:
                 stats["rejected_missing_market_cap"] += 1
@@ -488,12 +574,15 @@ class DynamicStockRanker:
 
             seen_tickers.add(norm_sym)
             comp_name = clean_company_name(raw_name, fallback_symbol=norm_sym)
+            raw_nasdaq_sym = str(row.get("raw_symbol") or raw_sym or norm_sym).strip().upper()
             eligible.append(
                 {
                     "symbol": norm_sym,
+                    "raw_symbol": raw_nasdaq_sym,
                     "company_name": comp_name,
                     "market_cap": mcap,
-                    "exchange": str(row.get("exchange") or "US").strip().upper(),
+                    "market_cap_currency": mcap_currency,
+                    "exchange": verified_exchange,
                     "sector": (str(row.get("sector")).strip() if row.get("sector") else None),
                     "industry": (str(row.get("industry")).strip() if row.get("industry") else None),
                 }
@@ -520,6 +609,8 @@ class DynamicStockRanker:
         instruments: List[UniverseInstrument] = []
         for idx, item in enumerate(deduped, start=1):
             sym = item["symbol"]
+            ex_sym = sym.replace("-", ".")
+            nasdaq_sym = item["raw_symbol"] if "/" in item["raw_symbol"] else sym.replace("-", "/")
             cname = item["company_name"]
             aliases = build_equity_aliases(sym, cname)
             instruments.append(
@@ -528,6 +619,7 @@ class DynamicStockRanker:
                     display_name=cname,
                     asset_class="EQUITY",
                     exchange=item["exchange"],
+                    exchange_symbol=ex_sym,
                     base_currency=None,
                     quote_currency="USD",
                     company_name=cname,
@@ -536,11 +628,15 @@ class DynamicStockRanker:
                     is_fixed=False,
                     provider_symbols={
                         "canonical": sym,
+                        "exchange_symbol": ex_sym,
                         "twelvedata": sym.replace("-", "."),
                         "yahoo": sym,
+                        "nasdaq": nasdaq_sym,
                         "provider": provider_name,
                     },
                     market_cap=item["market_cap"],
+                    market_cap_currency=item["market_cap_currency"],
+                    market_cap_source=provider_name,
                     rank=idx,
                     sector=item["sector"],
                     industry=item["industry"],
@@ -577,12 +673,17 @@ class DynamicStockRanker:
             except Exception:
                 prov_syms = {"canonical": r["symbol"], "yahoo": r["symbol"], "twelvedata": r["symbol"].replace("-", ".")}
 
+            ex_sym = r["exchange_symbol"] if "exchange_symbol" in r.keys() and r["exchange_symbol"] else prov_syms.get("exchange_symbol") or r["symbol"].replace("-", ".")
+            mcap_curr = r["market_cap_currency"] if "market_cap_currency" in r.keys() and r["market_cap_currency"] else "USD"
+            mcap_src = r["market_cap_source"] if "market_cap_source" in r.keys() and r["market_cap_source"] else (meta["provider"] if meta else prov_syms.get("provider"))
+
             equities.append(
                 UniverseInstrument(
                     symbol=r["symbol"],
                     display_name=r["display_name"],
                     asset_class="EQUITY",
                     exchange=r["exchange"],
+                    exchange_symbol=ex_sym,
                     base_currency=None,
                     quote_currency="USD",
                     company_name=r["company_name"],
@@ -591,6 +692,8 @@ class DynamicStockRanker:
                     is_fixed=False,
                     provider_symbols=prov_syms,
                     market_cap=float(r["market_cap"]),
+                    market_cap_currency=mcap_curr,
+                    market_cap_source=mcap_src,
                     rank=int(r["rank"]),
                     sector=r["sector"],
                     industry=r["industry"],
@@ -643,18 +746,21 @@ class DynamicStockRanker:
                 conn.execute(
                     """
                     INSERT INTO market_universe_cache (
-                        symbol, company_name, display_name, exchange, sector, industry,
-                        market_cap, rank, aliases_json, provider_symbols_json, provider, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        symbol, company_name, display_name, exchange, exchange_symbol, sector, industry,
+                        market_cap, market_cap_currency, market_cap_source, rank, aliases_json, provider_symbols_json, provider, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         eq.symbol,
                         eq.company_name or eq.display_name,
                         eq.display_name,
                         eq.exchange,
+                        eq.exchange_symbol or eq.symbol.replace("-", "."),
                         eq.sector,
                         eq.industry,
                         float(eq.market_cap or 0.0),
+                        eq.market_cap_currency or "USD",
+                        eq.market_cap_source or status.provider,
                         int(eq.rank or 0),
                         json.dumps(eq.aliases),
                         json.dumps(eq.provider_symbols),

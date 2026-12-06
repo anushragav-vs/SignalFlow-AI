@@ -15,10 +15,14 @@ RefreshStatusType = Literal["fresh", "cached", "stale", "failed", "uninitialized
 class UniverseInstrument(BaseModel):
     """Canonical instrument definition in the centralized SignalFlow AI universe."""
 
-    symbol: str = Field(..., description="Canonical symbol (e.g., XAUUSD, XAGUSD, EURUSD, GBPUSD, AAPL)")
+    symbol: str = Field(..., description="Canonical internal symbol (e.g., XAUUSD, XAGUSD, EURUSD, GBPUSD, AAPL, BRK-A)")
     display_name: str = Field(..., description="Human-readable display name")
     asset_class: AssetClass = Field(..., description="Strictly one of METAL, FOREX, EQUITY")
-    exchange: str = Field(default="FX", description="Primary exchange or venue (CMX, FX, NASDAQ, NYSE)")
+    exchange: str = Field(default="FX", description="Primary listing exchange or venue (CMX, FX, NASDAQ, NYSE, AMEX)")
+    exchange_symbol: Optional[str] = Field(
+        default=None,
+        description="Exchange trading symbol independent of data providers (e.g., BRK.A on NYSE, AAPL on NASDAQ)",
+    )
     base_currency: Optional[str] = Field(default=None, description="Base currency code for FX/Metals")
     quote_currency: str = Field(default="USD", description="Quote currency code")
     company_name: Optional[str] = Field(default=None, description="Official company name for US equities")
@@ -27,9 +31,11 @@ class UniverseInstrument(BaseModel):
     is_fixed: bool = Field(default=False, description="True for the 4 fixed non-stock instruments")
     provider_symbols: Dict[str, str] = Field(
         default_factory=dict,
-        description="Explicit ticker mappings per data provider (twelvedata, yahoo, nasdaq)",
+        description="Explicit ticker mappings per data provider (canonical, exchange_symbol, twelvedata, yahoo, nasdaq)",
     )
     market_cap: Optional[float] = Field(default=None, description="Latest verified USD market cap for equities")
+    market_cap_currency: str = Field(default="USD", description="Currency of reported market capitalization (USD)")
+    market_cap_source: Optional[str] = Field(default=None, description="Authoritative provider that supplied market cap")
     rank: Optional[int] = Field(default=None, description="1-based market-cap rank for equities")
     sector: Optional[str] = Field(default=None)
     industry: Optional[str] = Field(default=None)
