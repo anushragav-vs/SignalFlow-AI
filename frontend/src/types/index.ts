@@ -1535,3 +1535,264 @@ export interface BacktestRunDetail {
   methodology: Record<string, string>;
   limitations: string[];
 }
+
+export type PortfolioOptimizationMethod =
+  | 'equal_weight'
+  | 'min_variance'
+  | 'max_sharpe'
+  | 'risk_parity'
+  | 'custom';
+
+export type PortfolioRebalanceFrequency = 'none' | 'daily' | 'weekly' | 'monthly' | 'every_n_bars';
+
+export interface PortfolioConfigRequest {
+  portfolio_id?: string | null;
+  name?: string | null;
+  symbols: string[];
+  timeframe: string;
+  weights?: Record<string, number> | null;
+  optimization_method: PortfolioOptimizationMethod;
+  initial_capital: number;
+  rebalance_frequency: PortfolioRebalanceFrequency;
+  transaction_cost_bps: number;
+  constraints: {
+    min_weight: number;
+    max_weight: number;
+    risk_free_rate_annual: number;
+    covariance_shrinkage: boolean;
+    rebalance_every_n_bars?: number | null;
+  };
+  benchmark_symbol?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  train_ratio: number;
+  walk_forward_splits: number;
+  rolling_corr_window: number;
+  stress_shock: {
+    shock_name: string;
+    return_shocks: Record<string, number>;
+    uniform_shock_pct: number;
+    volatility_multiplier: number;
+    correlation_shift: number;
+  };
+  refresh_market_data?: boolean;
+  save_config?: boolean;
+}
+
+export interface SavedPortfolioConfig {
+  portfolio_id: string;
+  name: string;
+  symbols: string[];
+  timeframe: string;
+  optimization_method: PortfolioOptimizationMethod;
+  weights: Record<string, number>;
+  config: PortfolioConfigRequest;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PortfolioRiskMetrics {
+  sample_sufficient: boolean;
+  insufficiency_reason?: string | null;
+  observations: number;
+  span_days: number;
+  annualization_factor: number;
+  total_return_pct: number;
+  cagr_pct?: number | null;
+  annualized_volatility_pct?: number | null;
+  sharpe_ratio?: number | null;
+  sortino_ratio?: number | null;
+  max_drawdown_pct: number;
+  max_drawdown_abs: number;
+  calmar_ratio?: number | null;
+  var_95_pct?: number | null;
+  cvar_95_pct?: number | null;
+  var_99_pct?: number | null;
+  cvar_99_pct?: number | null;
+  portfolio_beta?: number | null;
+  benchmark_symbol?: string | null;
+  benchmark_note: string;
+  avg_turnover_per_rebalance_pct: number;
+  cumulative_turnover_multiple: number;
+  total_transaction_costs: number;
+  cost_drag_pct: number;
+  final_equity: number;
+}
+
+export interface PortfolioConcentration {
+  effective_n_weights: number;
+  effective_n_risk?: number | null;
+  herfindahl_index: number;
+  max_weight_pct: number;
+  top_3_weight_pct: number;
+  diversification_ratio?: number | null;
+}
+
+export interface PortfolioRunListItem {
+  run_id: string;
+  portfolio_id?: string | null;
+  name: string;
+  status: string;
+  symbols: string[];
+  timeframe: string;
+  optimization_method: PortfolioOptimizationMethod;
+  created_at: string;
+  completed_at?: string | null;
+  total_return_pct?: number | null;
+  sharpe_ratio?: number | null;
+  max_drawdown_pct?: number | null;
+  error_message?: string | null;
+}
+
+export interface PortfolioAnalysisReport {
+  run_id: string;
+  portfolio_id?: string | null;
+  name: string;
+  status: 'completed' | 'insufficient_data' | 'failed' | string;
+  created_at: string;
+  completed_at?: string | null;
+  error_message?: string | null;
+  config: PortfolioConfigRequest;
+  data_coverage: {
+    alignment_method: string;
+    common_observations: number;
+    timeframe: string;
+    span_days: number;
+    annualization_factor: number;
+    per_instrument: Array<{
+      symbol: string;
+      asset_class: string;
+      raw_bars: number;
+      aligned_bars: number;
+      missing_pct: number;
+      start_timestamp?: string | null;
+      end_timestamp?: string | null;
+      status: string;
+    }>;
+    warnings: string[];
+    survivorship_disclosure: string;
+  };
+  resolved_weights: Record<string, number>;
+  risk_metrics?: PortfolioRiskMetrics | null;
+  equal_weight_metrics?: PortfolioRiskMetrics | null;
+  equity_curve: Array<{
+    timestamp: string;
+    portfolio_equity: number;
+    equal_weight_equity: number;
+    drawdown_pct: number;
+    is_oos: boolean;
+  }>;
+  risk_contributions: Array<{
+    symbol: string;
+    asset_class: string;
+    weight_pct: number;
+    standalone_vol_pct?: number | null;
+    marginal_risk_contribution?: number | null;
+    risk_contribution_pct?: number | null;
+    standalone_return_pct?: number | null;
+  }>;
+  concentration?: PortfolioConcentration | null;
+  correlation?: {
+    symbols: string[];
+    matrix: Array<Array<number | null>>;
+    avg_pairwise_correlation?: number | null;
+    min_pair?: { pair: string; a: string; b: string; corr: number } | null;
+    max_pair?: { pair: string; a: string; b: string; corr: number } | null;
+    rolling_window: number;
+    rolling_series: Array<{
+      pair_label: string;
+      symbol_a: string;
+      symbol_b: string;
+      points: Array<{ timestamp: string; correlation: number }>;
+    }>;
+    warnings: string[];
+  } | null;
+  optimization_comparison: Array<{
+    method: PortfolioOptimizationMethod;
+    label: string;
+    weights: Record<string, number>;
+    train_expected_return_pct?: number | null;
+    train_volatility_pct?: number | null;
+    train_sharpe?: number | null;
+    oos_metrics?: PortfolioRiskMetrics | null;
+    concentration: PortfolioConcentration;
+    solver_converged: boolean;
+    note: string;
+  }>;
+  regime_performance: Array<{
+    regime: string;
+    label: string;
+    bar_count: number;
+    pct_of_time: number;
+    mean_return_pct?: number | null;
+    cumulative_return_pct?: number | null;
+    annualized_volatility_pct?: number | null;
+    sharpe_ratio?: number | null;
+    sortino_ratio?: number | null;
+    max_drawdown_pct?: number | null;
+    var_95_pct?: number | null;
+    sample_sufficient: boolean;
+    insufficiency_reason?: string | null;
+    regime_source_symbol: string;
+  }>;
+  stress_tests: Array<{
+    scenario_id: string;
+    scenario_name: string;
+    scenario_type: string;
+    is_historical: boolean;
+    description: string;
+    window_period?: string | null;
+    portfolio_impact_pct: number;
+    portfolio_impact_abs: number;
+    stressed_volatility_pct?: number | null;
+    stressed_var_95_pct?: number | null;
+    worst_instrument?: string | null;
+    instrument_impacts: Record<string, number>;
+  }>;
+  validation?: {
+    train_bars: number;
+    test_bars: number;
+    train_period: string;
+    test_period: string;
+    oos_selected_metrics: PortfolioRiskMetrics;
+    oos_equal_weight_metrics: PortfolioRiskMetrics;
+    walk_forward_splits: Array<{
+      fold_id: number;
+      train_period: string;
+      test_period: string;
+      train_bars: number;
+      test_bars: number;
+      trained_weights: Record<string, number>;
+      oos_total_return_pct: number;
+      oos_sharpe_ratio?: number | null;
+      oos_max_drawdown_pct: number;
+      equal_weight_oos_return_pct: number;
+      equal_weight_oos_sharpe?: number | null;
+    }>;
+    cost_sensitivity: Array<{
+      cost_bps: number;
+      total_return_pct: number;
+      sharpe_ratio?: number | null;
+      cost_drag_pct: number;
+    }>;
+    weight_sensitivity: Array<{
+      perturbation_label: string;
+      weight_l1_delta: number;
+      total_return_pct: number;
+      sharpe_ratio?: number | null;
+      max_drawdown_pct: number;
+    }>;
+    rebalance_comparison: Array<{
+      rebalance_frequency: PortfolioRebalanceFrequency;
+      total_return_pct: number;
+      sharpe_ratio?: number | null;
+      max_drawdown_pct: number;
+      cumulative_turnover_multiple: number;
+      total_transaction_costs: number;
+    }>;
+    warnings: string[];
+  } | null;
+  methodology: Record<string, string>;
+  limitations: string[];
+  warnings: string[];
+}

@@ -19,6 +19,7 @@ import type {
   QuantComparisonsResponse,
   QuantPerformanceSummaryResponse,
   QuantValidationSummaryResponse,
+  PortfolioAnalysisReport,
 } from '../types';
 
 const mockComparisons: QuantComparisonsResponse = {
@@ -1395,5 +1396,287 @@ describe('SignalFlow AI - Quant Labs Frontend Suite', () => {
     expect(screen.getByText('py_spy v0.4.4: limited (Windows)')).toBeInTheDocument();
     expect(screen.getByText('other_blocked v0.4.4: blocked (OS policy)')).toBeInTheDocument();
     expect(screen.getByText('missing_tool: not installed')).toBeInTheDocument();
+  });
+
+  it('navigates Portfolio Analytics tab, renders risk, correlation, regimes, stress tests, and triggers analysis', async () => {
+    const mockPortfolioReport: PortfolioAnalysisReport = {
+      run_id: 'pfr_test_1',
+      portfolio_id: 'pf_test_1',
+      name: 'Multi-Asset Risk Parity Portfolio',
+      status: 'completed',
+      created_at: '2026-12-06T12:00:00Z',
+      completed_at: '2026-12-06T12:00:02Z',
+      config: {
+        portfolio_id: 'pf_test_1',
+        name: 'Multi-Asset Risk Parity Portfolio',
+        symbols: ['EURUSD', 'GBPUSD', 'XAUUSD', 'AAPL'],
+        timeframe: '1h',
+        optimization_method: 'risk_parity',
+        initial_capital: 100000,
+        rebalance_frequency: 'weekly',
+        transaction_cost_bps: 5,
+        constraints: { min_weight: 0, max_weight: 0.6, risk_free_rate_annual: 0.02, covariance_shrinkage: true },
+        train_ratio: 0.7,
+        walk_forward_splits: 3,
+        rolling_corr_window: 24,
+        stress_shock: {
+          shock_name: 'Configured Shock',
+          return_shocks: {},
+          uniform_shock_pct: -0.05,
+          volatility_multiplier: 2,
+          correlation_shift: 0.35,
+        },
+      },
+      data_coverage: {
+        alignment_method: 'exact_timestamp_intersection',
+        common_observations: 60,
+        timeframe: '1h',
+        span_days: 35.0,
+        annualization_factor: 1638,
+        per_instrument: [
+          { symbol: 'EURUSD', asset_class: 'FOREX', raw_bars: 100, aligned_bars: 61, missing_pct: 39.0, status: 'partial' },
+        ],
+        warnings: ['Mixed sessions reduced aligned bars.'],
+        survivorship_disclosure: 'Current active 24-instrument MarketUniverseRegistry without delisted history.',
+      },
+      resolved_weights: { EURUSD: 0.35, GBPUSD: 0.25, XAUUSD: 0.2, AAPL: 0.2 },
+      risk_metrics: {
+        sample_sufficient: true,
+        observations: 60,
+        span_days: 35.0,
+        annualization_factor: 1638,
+        total_return_pct: 3.45,
+        cagr_pct: 42.1,
+        annualized_volatility_pct: 8.4,
+        sharpe_ratio: 1.65,
+        sortino_ratio: 2.1,
+        max_drawdown_pct: 1.9,
+        max_drawdown_abs: 1920,
+        calmar_ratio: 22.1,
+        var_95_pct: 0.31,
+        cvar_95_pct: 0.44,
+        var_99_pct: 0.55,
+        cvar_99_pct: 0.68,
+        portfolio_beta: 0.32,
+        benchmark_symbol: 'SPY',
+        benchmark_note: 'OLS Beta against SPY',
+        avg_turnover_per_rebalance_pct: 1.8,
+        cumulative_turnover_multiple: 0.14,
+        total_transaction_costs: 7.2,
+        cost_drag_pct: 0.0072,
+        final_equity: 103450,
+      },
+      equity_curve: [
+        { timestamp: '2026-11-01T14:00:00Z', portfolio_equity: 100500, equal_weight_equity: 100200, drawdown_pct: 0.0, is_oos: false },
+        { timestamp: '2026-11-15T14:00:00Z', portfolio_equity: 103450, equal_weight_equity: 102100, drawdown_pct: 0.8, is_oos: true },
+      ],
+      risk_contributions: [
+        { symbol: 'EURUSD', asset_class: 'FOREX', weight_pct: 35.0, standalone_vol_pct: 6.2, marginal_risk_contribution: 5.1, risk_contribution_pct: 25.0, standalone_return_pct: 2.1 },
+        { symbol: 'AAPL', asset_class: 'EQUITY', weight_pct: 20.0, standalone_vol_pct: 18.0, marginal_risk_contribution: 11.2, risk_contribution_pct: 25.0, standalone_return_pct: 5.8 },
+      ],
+      concentration: {
+        effective_n_weights: 3.77,
+        effective_n_risk: 4.0,
+        herfindahl_index: 0.265,
+        max_weight_pct: 35.0,
+        top_3_weight_pct: 80.0,
+        diversification_ratio: 1.48,
+      },
+      correlation: {
+        symbols: ['EURUSD', 'AAPL'],
+        matrix: [
+          [1.0, 0.18],
+          [0.18, 1.0],
+        ],
+        avg_pairwise_correlation: 0.18,
+        min_pair: { pair: 'EURUSD / AAPL', a: 'EURUSD', b: 'AAPL', corr: 0.18 },
+        max_pair: { pair: 'EURUSD / AAPL', a: 'EURUSD', b: 'AAPL', corr: 0.18 },
+        rolling_window: 24,
+        rolling_series: [
+          { pair_label: 'EURUSD / AAPL', symbol_a: 'EURUSD', symbol_b: 'AAPL', points: [{ timestamp: '2026-11-15T14:00:00Z', correlation: 0.18 }] },
+        ],
+        warnings: [],
+      },
+      optimization_comparison: [
+        {
+          method: 'risk_parity',
+          label: 'Risk Parity (Equal Risk Contribution)',
+          weights: { EURUSD: 0.35, GBPUSD: 0.25, XAUUSD: 0.2, AAPL: 0.2 },
+          train_sharpe: 1.52,
+          oos_metrics: {
+            sample_sufficient: false,
+            observations: 18,
+            span_days: 10,
+            annualization_factor: 1638,
+            total_return_pct: 1.25,
+            annualized_volatility_pct: 7.9,
+            sharpe_ratio: 1.42,
+            max_drawdown_pct: 0.9,
+            max_drawdown_abs: 910,
+            benchmark_note: '',
+            avg_turnover_per_rebalance_pct: 1.1,
+            cumulative_turnover_multiple: 0.04,
+            total_transaction_costs: 2.1,
+            cost_drag_pct: 0.0021,
+            final_equity: 101250,
+          },
+          concentration: { effective_n_weights: 3.77, herfindahl_index: 0.265, max_weight_pct: 35.0, top_3_weight_pct: 80.0, diversification_ratio: 1.48 },
+          solver_converged: true,
+          note: 'Train only',
+        },
+      ],
+      regime_performance: [
+        {
+          regime: 'TRENDING',
+          label: 'Trending Market',
+          bar_count: 25,
+          pct_of_time: 41.7,
+          mean_return_pct: 0.08,
+          cumulative_return_pct: 2.1,
+          annualized_volatility_pct: 7.2,
+          sharpe_ratio: 1.9,
+          max_drawdown_pct: 0.6,
+          var_95_pct: 0.22,
+          sample_sufficient: true,
+          regime_source_symbol: 'EURUSD',
+        },
+      ],
+      stress_tests: [
+        {
+          scenario_id: 'hist_worst_bar',
+          scenario_name: 'Historical: Worst Single-Bar Portfolio Loss',
+          scenario_type: 'historical_observed',
+          is_historical: true,
+          description: 'Worst historical bar observed.',
+          window_period: '2026-11-10T15:00:00Z',
+          portfolio_impact_pct: -0.75,
+          portfolio_impact_abs: -750,
+          worst_instrument: 'AAPL',
+          instrument_impacts: { AAPL: -2.5 },
+        },
+        {
+          scenario_id: 'hyp_price_shock',
+          scenario_name: 'Hypothetical Simulation: Configured Portfolio Shock',
+          scenario_type: 'hypothetical_price_shock',
+          is_historical: false,
+          description: 'Simulated -5% uniform shock.',
+          portfolio_impact_pct: -5.0,
+          portfolio_impact_abs: -5000,
+          worst_instrument: 'EURUSD',
+          instrument_impacts: { EURUSD: -5.0 },
+        },
+      ],
+      validation: {
+        train_bars: 42,
+        test_bars: 18,
+        train_period: '2026-11-01 .. 2026-11-10',
+        test_period: '2026-11-10 .. 2026-11-15',
+        oos_selected_metrics: {
+          sample_sufficient: false,
+          observations: 18,
+          span_days: 10,
+          annualization_factor: 1638,
+          total_return_pct: 1.25,
+          max_drawdown_pct: 0.9,
+          max_drawdown_abs: 910,
+          benchmark_note: '',
+          avg_turnover_per_rebalance_pct: 1.1,
+          cumulative_turnover_multiple: 0.04,
+          total_transaction_costs: 2.1,
+          cost_drag_pct: 0.0021,
+          final_equity: 101250,
+        },
+        oos_equal_weight_metrics: {
+          sample_sufficient: false,
+          observations: 18,
+          span_days: 10,
+          annualization_factor: 1638,
+          total_return_pct: 0.95,
+          max_drawdown_pct: 1.2,
+          max_drawdown_abs: 1200,
+          benchmark_note: '',
+          avg_turnover_per_rebalance_pct: 1.0,
+          cumulative_turnover_multiple: 0.03,
+          total_transaction_costs: 1.5,
+          cost_drag_pct: 0.0015,
+          final_equity: 100950,
+        },
+        walk_forward_splits: [
+          {
+            fold_id: 1,
+            train_period: 'p1',
+            test_period: 'p2',
+            train_bars: 20,
+            test_bars: 10,
+            trained_weights: { EURUSD: 0.35 },
+            oos_total_return_pct: 0.65,
+            oos_sharpe_ratio: 1.2,
+            oos_max_drawdown_pct: 0.5,
+            equal_weight_oos_return_pct: 0.45,
+            equal_weight_oos_sharpe: 0.9,
+          },
+        ],
+        cost_sensitivity: [{ cost_bps: 5, total_return_pct: 1.25, sharpe_ratio: 1.42, cost_drag_pct: 0.0021 }],
+        weight_sensitivity: [{ perturbation_label: 'Base Weights', weight_l1_delta: 0, total_return_pct: 1.25, sharpe_ratio: 1.42, max_drawdown_pct: 0.9 }],
+        rebalance_comparison: [{ rebalance_frequency: 'weekly', total_return_pct: 1.25, sharpe_ratio: 1.42, max_drawdown_pct: 0.9, cumulative_turnover_multiple: 0.04, total_transaction_costs: 2.1 }],
+        warnings: [],
+      },
+      methodology: { weight_estimation: 'Train-only estimation.' },
+      limitations: ['Current active 24-instrument MarketUniverseRegistry without delisted history.'],
+      warnings: ['Mixed sessions reduced aligned bars.'],
+    };
+
+    vi.spyOn(api, 'getQuantResearchComparisons').mockResolvedValue(mockComparisons);
+    vi.spyOn(api, 'getQuantResearchAblation').mockResolvedValue(mockAblation);
+    vi.spyOn(api, 'getQuantResearchExperiments').mockResolvedValue({ count: 0, mlflow_available: false, experiments: [] });
+    vi.spyOn(api, 'getQuantPerformanceSummary').mockResolvedValue(mockPerf);
+    vi.spyOn(api, 'getQuantValidationSummary').mockResolvedValue(mockValidation);
+    vi.spyOn(api, 'getPortfolioConfigs').mockResolvedValue({ count: 0, configs: [] });
+    vi.spyOn(api, 'listPortfolioRuns').mockResolvedValue({
+      count: 1,
+      runs: [
+        {
+          run_id: 'pfr_test_1',
+          name: 'Multi-Asset Risk Parity Portfolio',
+          status: 'completed',
+          symbols: ['EURUSD', 'GBPUSD', 'XAUUSD', 'AAPL'],
+          timeframe: '1h',
+          optimization_method: 'risk_parity',
+          created_at: '2026-12-06T12:00:00Z',
+          total_return_pct: 3.45,
+          sharpe_ratio: 1.65,
+          max_drawdown_pct: 1.9,
+        },
+      ],
+    });
+    vi.spyOn(api, 'getPortfolioRunDetail').mockResolvedValue(mockPortfolioReport);
+    const analyzeSpy = vi.spyOn(api, 'analyzePortfolio').mockResolvedValue(mockPortfolioReport);
+
+    render(<QuantLabsPage />);
+
+    fireEvent.click(screen.getByText('Portfolio Analytics'));
+    await waitFor(() => {
+      expect(screen.getByText(/Portfolio Construction, Optimization & Risk Decomposition/i)).toBeInTheDocument();
+      expect(screen.getByText(/Portfolio Equity vs Equal-Weight Baseline/i)).toBeInTheDocument();
+      expect(screen.getByText(/Instrument Risk Decomposition & Coverage/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('Correlation & Regimes'));
+    await waitFor(() => {
+      expect(screen.getByText(/Interactive Historical Correlation Matrix/i)).toBeInTheDocument();
+      expect(screen.getByText(/Causal Market-Regime Portfolio Performance/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('Optimizers, Stress & Validation'));
+    await waitFor(() => {
+      expect(screen.getByText(/Historical Observed Stress Scenarios/i)).toBeInTheDocument();
+      expect(screen.getByText(/Hypothetical Stress Simulations/i)).toBeInTheDocument();
+      expect(screen.getByText(/Walk-Forward OOS Folds/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('Run Portfolio Analysis'));
+    await waitFor(() => {
+      expect(analyzeSpy).toHaveBeenCalled();
+    });
   });
 });
