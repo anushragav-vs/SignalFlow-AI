@@ -119,7 +119,7 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<PortfolioSubTab>('overview');
   const [name, setName] = useState<string>('');
-  const [selectedSymbols, setSelectedSymbols] = useState<string[]>(['EURUSD', 'GBPUSD', 'XAUUSD', 'AAPL']);
+  const [selectedSymbols, setSelectedSymbols] = useState<string[]>(['EURUSD', 'GBPUSD', 'XAUUSD', 'XAGUSD']);
   const [timeframe, setTimeframe] = useState<string>('1h');
   const [method, setMethod] = useState<PortfolioOptimizationMethod>('risk_parity');
   const [rebalance, setRebalance] = useState<PortfolioRebalanceFrequency>('weekly');
@@ -132,7 +132,7 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
     EURUSD: 0.25,
     GBPUSD: 0.25,
     XAUUSD: 0.25,
-    AAPL: 0.25,
+    XAGUSD: 0.25,
   });
   const [uniformShockPct, setUniformShockPct] = useState<number>(-5);
   const [volMultiplier, setVolMultiplier] = useState<number>(2.0);

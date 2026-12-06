@@ -18,6 +18,8 @@ from fastapi import HTTPException
 import api as api_module
 from src.event_study.benchmark import BenchmarkBar
 from src.forex_data.base import ForexCandle
+from src.market_universe.models import UniverseInstrument
+from src.market_universe.registry import MarketUniverseRegistry
 from src.portfolio.models import OptimizationConstraints, PortfolioConfigRequest, StressShockConfig
 from src.portfolio.optimizer import solve_portfolio_weights
 from src.portfolio.risk import compute_correlation_analytics, compute_risk_contributions_and_concentration
@@ -194,8 +196,8 @@ class TestPortfolioEngine(unittest.TestCase):
         self.assertIn("need >=", report.error_message)
 
     def test_full_analytics_correlation_regime_stress_and_validation(self):
-        # Save 120 daily candles for EURUSD, XAUUSD, AAPL, MSFT + SPY benchmark via BenchmarkProvider
-        for sym, sd, vol in (("EURUSD", 10, 0.005), ("XAUUSD", 11, 0.009), ("AAPL", 12, 0.015), ("MSFT", 13, 0.013)):
+        # Test 1: Guaranteed offline fixed 4-instrument FX/Metal universe
+        for sym, sd, vol in (("EURUSD", 10, 0.005), ("GBPUSD", 11, 0.006), ("XAUUSD", 12, 0.009), ("XAGUSD", 13, 0.012)):
             self.service.candle_store.save_candles(_make_synthetic_candles(sym, "1D", count=120, seed=sd, vol=vol))
         spy_raw = _make_synthetic_candles("SPY", "1D", count=120, seed=14, vol=0.010)
         self.service.benchmark_provider.save_benchmark_bars(
@@ -213,16 +215,16 @@ class TestPortfolioEngine(unittest.TestCase):
         )
 
         req = PortfolioConfigRequest(
-            name="Multi-Asset Balanced Stress Test",
-            symbols=["EURUSD", "XAUUSD", "AAPL", "MSFT"],
+            name="FX Metals Balanced Stress Test",
+            symbols=["EURUSD", "GBPUSD", "XAUUSD", "XAGUSD"],
             timeframe="1D",
             optimization_method="risk_parity",
             rebalance_frequency="weekly",
             transaction_cost_bps=10.0,
             benchmark_symbol="SPY",
             stress_shock=StressShockConfig(
-                shock_name="Tech Selloff",
-                return_shocks={"AAPL": -0.10, "MSFT": -0.08},
+                shock_name="Macro Risk-Off Selloff",
+                return_shocks={"XAUUSD": -0.06, "XAGUSD": -0.08},
                 uniform_shock_pct=-0.03,
                 volatility_multiplier=2.5,
                 correlation_shift=0.5,
@@ -276,6 +278,68 @@ class TestPortfolioEngine(unittest.TestCase):
         configs = self.service.list_configs()
         self.assertEqual(len(configs), 1)
         self.assertTrue(self.service.delete_config(configs[0].portfolio_id))
+
+        # Test 2: Mixed Equity + FX portfolio alignment & automatic SPY Beta via local Registry
+        eq_reg = MarketUniverseRegistry()
+        eq_reg.update_dynamic_equities([
+            UniverseInstrument(
+                symbol="AAPL",
+                display_name="Apple Inc.",
+                asset_class="EQUITY",
+                exchange="NASDAQ",
+                base_currency="AAPL",
+                quote_currency="USD",
+                company_name="Apple Inc.",
+                aliases=["AAPL"],
+                is_active=True,
+                is_fixed=False,
+                provider_symbols={"canonical": "AAPL", "yahoo": "AAPL"},
+                pip_size=0.01,
+                pip_decimal=2,
+                trading_calendar="US_EQUITIES",
+            )
+        ])
+        svc_eq = PortfolioService(
+            candle_store=self.service.candle_store,
+            registry=eq_reg,
+            repository=self.service.repository,
+            benchmark_provider=self.service.benchmark_provider,
+            allow_network_fetch=False,
+        )
+        # Seed AAPL directly in candle_store for isolated clean-DB CI test
+        aapl_candles = _make_synthetic_candles("AAPL", "1D", count=100, seed=15, vol=0.014)
+        with self.service.candle_store._get_connection() as conn:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO forex_candles (
+                    symbol, timeframe, timestamp, open, high, low, close, volume, is_complete, provider, asset_class, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        c.symbol,
+                        c.timeframe,
+                        c.timestamp,
+                        c.open,
+                        c.high,
+                        c.low,
+                        c.close,
+                        c.volume,
+                        1,
+                        c.provider,
+                        "EQUITY",
+                        "2026-12-06T00:00:00Z",
+                    )
+                    for c in aapl_candles
+                ],
+            )
+            conn.commit()
+        mixed_report = svc_eq.analyze_portfolio(
+            PortfolioConfigRequest(symbols=["EURUSD", "AAPL"], timeframe="1D", optimization_method="equal_weight", save_config=False)
+        )
+        self.assertEqual(mixed_report.status, "completed")
+        self.assertEqual(mixed_report.risk_metrics.benchmark_symbol, "SPY")
+        self.assertIsNotNone(mixed_report.risk_metrics.portfolio_beta)
 
     def test_fastapi_portfolio_endpoints_roundtrip_and_errors(self):
         orig_svc = api_module.portfolio_service

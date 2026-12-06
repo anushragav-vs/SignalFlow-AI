@@ -56,7 +56,7 @@ class PortfolioConfigRequest(BaseModel):
 
     portfolio_id: Optional[str] = None
     name: Optional[str] = None
-    symbols: List[str] = Field(default_factory=lambda: ["EURUSD", "GBPUSD", "XAUUSD", "AAPL"])
+    symbols: List[str] = Field(default_factory=lambda: ["EURUSD", "GBPUSD", "XAUUSD", "XAGUSD"])
     timeframe: str = Field(default="1h")
     weights: Optional[Dict[str, float]] = None
     optimization_method: PortfolioOptimizationMethod = Field(default="equal_weight")
