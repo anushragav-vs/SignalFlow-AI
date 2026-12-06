@@ -37,6 +37,12 @@ from src.prediction_service import ForexPredictionService
 from src.quant_labs.service import QuantLabsService
 from src.event_study import EventStudyRunConfig, EventStudyService
 from src.market_regime import ConditionalAnalysisConfig, MarketRegimeService
+from src.backtesting import (
+    BacktestRunConfig,
+    BacktestService,
+    ExecutionConfig,
+    StrategyParameters,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("signalflow-api")
@@ -98,6 +104,11 @@ market_regime_service = MarketRegimeService(
     db=db,
     candle_store=prediction_service.data_manager.store,
     registry=market_universe_registry,
+)
+backtest_service = BacktestService(
+    candle_store=prediction_service.data_manager.store,
+    registry=market_universe_registry,
+    db_path=config.sqlite_db_path,
 )
 
 
@@ -1584,6 +1595,86 @@ def get_market_regime_conditional_events(
         )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+# -----------------------------------------------------------------------------
+# Regime-Aware Strategy Backtesting Endpoints
+# -----------------------------------------------------------------------------
+class RunBacktestRequest(BaseModel):
+    name: Optional[str] = None
+    strategy_type: str = Field(default="regime_adaptive")
+    strategy_version: str = Field(default="1.0.0")
+    symbol: str = Field(default="EURUSD")
+    timeframe: str = Field(default="1h")
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    parameters: StrategyParameters = Field(default_factory=StrategyParameters)
+    execution: ExecutionConfig = Field(default_factory=ExecutionConfig)
+    train_ratio: float = Field(default=0.70, ge=0.40, le=0.85)
+    walk_forward_splits: int = Field(default=3, ge=2, le=6)
+    run_sensitivity: bool = Field(default=True)
+    run_multi_instrument_robustness: bool = Field(default=False)
+    include_baseline_comparison: bool = Field(default=True)
+    refresh_market_data: bool = Field(default=False)
+    async_mode: bool = Field(default=True)
+
+
+@app.get("/api/backtests/strategies")
+def get_backtest_strategies() -> Dict[str, Any]:
+    """Lists available modular causal strategies and default parameter contracts."""
+    strategies = backtest_service.list_strategies()
+    return {"count": len(strategies), "strategies": strategies}
+
+
+@app.post("/api/backtests/run")
+def post_backtest_run(req: RunBacktestRequest = RunBacktestRequest()) -> Dict[str, Any]:
+    """Validates config against MarketUniverseRegistry and launches a causal strategy backtest."""
+    try:
+        cfg = BacktestRunConfig(
+            name=req.name,
+            strategy_type=req.strategy_type,  # type: ignore[arg-type]
+            strategy_version=req.strategy_version,
+            symbol=req.symbol,
+            timeframe=req.timeframe,
+            start_date=req.start_date,
+            end_date=req.end_date,
+            parameters=req.parameters,
+            execution=req.execution,
+            train_ratio=req.train_ratio,
+            walk_forward_splits=req.walk_forward_splits,
+            run_sensitivity=req.run_sensitivity,
+            run_multi_instrument_robustness=req.run_multi_instrument_robustness,
+            include_baseline_comparison=req.include_baseline_comparison,
+            refresh_market_data=req.refresh_market_data,
+        )
+        res = backtest_service.run_backtest(cfg, async_mode=req.async_mode)
+        return res.model_dump()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/backtests")
+def get_backtests_list(
+    symbol: Optional[str] = None,
+    strategy_type: Optional[str] = None,
+    limit: int = Query(default=25, ge=1, le=100),
+) -> Dict[str, Any]:
+    """Lists saved reproducible backtest runs filtered optionally by active symbol or strategy."""
+    limit_val = limit if isinstance(limit, int) else 25
+    try:
+        runs = backtest_service.list_runs(symbol=symbol, strategy_type=strategy_type, limit=limit_val)
+        return {"count": len(runs), "runs": runs}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/backtests/{run_id}")
+def get_backtest_detail(run_id: str = Path(...)) -> Dict[str, Any]:
+    """Retrieves full backtest results, equity curve, drawdowns, regime slices, validation, and trades."""
+    res = backtest_service.get_run(run_id)
+    if res is None:
+        raise HTTPException(status_code=404, detail=f"Backtest run '{run_id}' not found.")
+    return res.model_dump()
 
 
 if __name__ == "__main__":
