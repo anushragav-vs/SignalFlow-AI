@@ -5,6 +5,8 @@ import { QuantLabsPage } from '../features/quant-labs/QuantLabsPage';
 import { Sidebar } from '../components/layout/Sidebar';
 import { api } from '../lib/api-client';
 import type {
+  EventStudyEventsResponse,
+  EventStudyOverviewResponse,
   QuantAblationResponse,
   QuantComparisonsResponse,
   QuantPerformanceSummaryResponse,
@@ -363,6 +365,210 @@ describe('SignalFlow AI - Quant Labs Frontend Suite', () => {
     fireEvent.click(screen.getByText('Simulate Costs'));
     await waitFor(() => {
       expect(costSpy).toHaveBeenCalled();
+    });
+  });
+
+  it('navigates Historical Event Study tab and filters/runs study with backend data', async () => {
+    const mockEventOverview: EventStudyOverviewResponse = {
+      has_run: true,
+      run_id: 'es_test001',
+      status: 'completed',
+      created_at: '2026-12-06T10:00:00Z',
+      completed_at: '2026-12-06T10:00:01Z',
+      overall_summary: {
+        total_matched_events: 4,
+        independent_events: 3,
+        valid_observations: 3,
+        missing_data_count: 0,
+        excluded_neutral_for_direction: 1,
+        mean_actual_return: 0.0042,
+        median_actual_return: 0.004,
+        mean_benchmark_return: 0.0007,
+        mean_abnormal_return: 0.0035,
+        median_abnormal_return: 0.0032,
+        std_abnormal_return: 0.001,
+        cumulative_abnormal_return: 0.0105,
+        positive_ar_rate: 1.0,
+        directional_accuracy: 1.0,
+        raw_directional_accuracy: 1.0,
+        false_positive_rate: 0.0,
+        win_count: 2,
+        loss_count: 0,
+        win_loss_ratio: 2.0,
+        signal_consistency: 2.5,
+        ci_95_lower: 0.001,
+        ci_95_upper: 0.006,
+        t_statistic: 4.1,
+        p_value_ttest: 0.054,
+        p_value_wilcoxon: null,
+        overlapping_cluster_count: 3,
+        effective_sample_size: 3,
+        cluster_adjusted_t_stat: 4.1,
+        cluster_adjusted_p_value: 0.054,
+        significance_status: 'insufficient_sample_size',
+        is_statistically_significant: false,
+        warnings: ['Sample size too small (n=3 < 10): statistical significance cannot be claimed.'],
+      },
+      window_summaries: {
+        '1h': {
+          total_matched_events: 4,
+          independent_events: 3,
+          valid_observations: 3,
+          missing_data_count: 0,
+          excluded_neutral_for_direction: 1,
+          mean_actual_return: 0.0042,
+          median_actual_return: 0.004,
+          mean_benchmark_return: 0.0007,
+          mean_abnormal_return: 0.0035,
+          median_abnormal_return: 0.0032,
+          std_abnormal_return: 0.001,
+          cumulative_abnormal_return: 0.0105,
+          positive_ar_rate: 1.0,
+          directional_accuracy: 1.0,
+          raw_directional_accuracy: 1.0,
+          false_positive_rate: 0.0,
+          win_count: 2,
+          loss_count: 0,
+          win_loss_ratio: 2.0,
+          signal_consistency: 2.5,
+          ci_95_lower: 0.001,
+          ci_95_upper: 0.006,
+          t_statistic: 4.1,
+          p_value_ttest: 0.054,
+          p_value_wilcoxon: null,
+          overlapping_cluster_count: 3,
+          effective_sample_size: 3,
+          cluster_adjusted_t_stat: 4.1,
+          cluster_adjusted_p_value: 0.054,
+          significance_status: 'insufficient_sample_size',
+          is_statistically_significant: false,
+          warnings: ['Sample size too small (n=3 < 10): statistical significance cannot be claimed.'],
+        },
+      },
+      car_series: {
+        '1h': [
+          {
+            event_index: 1,
+            event_timestamp: '2026-11-18T15:00:00Z',
+            symbol: 'EURUSD',
+            sentiment: 'Bullish',
+            actual_return_pct: 0.42,
+            benchmark_return_pct: 0.07,
+            abnormal_return_pct: 0.35,
+            cumulative_abnormal_return_pct: 0.35,
+            cumulative_actual_return_pct: 0.42,
+            cumulative_benchmark_return_pct: 0.07,
+          },
+        ],
+      },
+      breakdowns: {
+        by_sentiment: [
+          {
+            group_key: 'Bullish',
+            group_label: 'Bullish',
+            event_count: 2,
+            valid_count: 2,
+            missing_count: 0,
+            mean_actual_return: 0.0045,
+            mean_benchmark_return: 0.0005,
+            mean_abnormal_return: 0.004,
+            median_abnormal_return: 0.004,
+            cumulative_abnormal_return: 0.008,
+            win_rate: 1.0,
+            directional_accuracy: 1.0,
+            false_positive_rate: 0.0,
+            signal_consistency: 3.0,
+            p_value_ttest: 0.08,
+            significance_status: 'insufficient_sample_size',
+          },
+        ],
+        by_confidence_bucket: [
+          {
+            group_key: '0.80-0.90',
+            group_label: '0.80-0.90',
+            event_count: 2,
+            valid_count: 2,
+            missing_count: 0,
+            mean_actual_return: 0.0045,
+            mean_benchmark_return: 0.0005,
+            mean_abnormal_return: 0.004,
+            median_abnormal_return: 0.004,
+            cumulative_abnormal_return: 0.008,
+            win_rate: 1.0,
+            directional_accuracy: 1.0,
+            false_positive_rate: 0.0,
+            signal_consistency: 3.0,
+            p_value_ttest: 0.08,
+            significance_status: 'insufficient_sample_size',
+          },
+        ],
+      },
+    };
+
+    const mockEventRows: EventStudyEventsResponse = {
+      run_id: 'es_test001',
+      count: 1,
+      events: [
+        {
+          event_key: '101:EURUSD:1h:category_benchmark',
+          signal_id: 101,
+          canonical_symbol: 'EURUSD',
+          asset_class: 'FOREX',
+          headline: 'ECB policy tone strengthens Euro cross',
+          sentiment: 'Bullish',
+          confidence: 0.87,
+          confidence_bucket: '0.80-0.90',
+          publisher: 'Reuters',
+          event_group_id: 'EURUSD:grp1',
+          is_primary_in_group: true,
+          published_timestamp: '2026-11-18T14:30:00Z',
+          event_timestamp: '2026-11-18T14:30:00Z',
+          timestamp_source: 'published_rfc2822',
+          event_window: '1h',
+          candle_timeframe: '1h',
+          entry_timestamp: '2026-11-18T15:00:00Z',
+          exit_timestamp: '2026-11-18T16:00:00Z',
+          entry_price: 1.085,
+          exit_price: 1.0895,
+          session_status: 'in_session',
+          actual_return: 0.0042,
+          benchmark_symbol: 'DX-Y.NYB_INV',
+          benchmark_methodology: 'category_benchmark',
+          benchmark_return: 0.0007,
+          abnormal_return: 0.0035,
+          direction_correct: true,
+          false_positive: false,
+          data_status: 'valid',
+        },
+      ],
+    };
+
+    vi.spyOn(api, 'getQuantResearchComparisons').mockResolvedValue(mockComparisons);
+    vi.spyOn(api, 'getQuantResearchAblation').mockResolvedValue(mockAblation);
+    vi.spyOn(api, 'getQuantResearchExperiments').mockResolvedValue({ count: 0, mlflow_available: false, experiments: [] });
+    vi.spyOn(api, 'getQuantPerformanceSummary').mockResolvedValue(mockPerf);
+    vi.spyOn(api, 'getQuantValidationSummary').mockResolvedValue(mockValidation);
+    const esOvSpy = vi.spyOn(api, 'getEventStudyOverview').mockResolvedValue(mockEventOverview);
+    vi.spyOn(api, 'getEventStudyEvents').mockResolvedValue(mockEventRows);
+    const runEsSpy = vi.spyOn(api, 'runEventStudy').mockResolvedValue({ run_id: 'es_test001', status: 'completed' });
+
+    render(<QuantLabsPage />);
+
+    fireEvent.click(screen.getByText('Historical Event Study'));
+    await waitFor(() => {
+      expect(screen.getByText(/Historical News Event Study & Signal Effectiveness Engine/i)).toBeInTheDocument();
+      expect(screen.getByText(/Sample size too small/i)).toBeInTheDocument();
+      expect(screen.getByText(/ECB policy tone strengthens Euro cross/i)).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('Event Study Sentiment Filter'), { target: { value: 'Bullish' } });
+    await waitFor(() => {
+      expect(esOvSpy).toHaveBeenCalledWith(expect.objectContaining({ sentiment: 'Bullish' }));
+    });
+
+    fireEvent.click(screen.getByText('Run Event Study'));
+    await waitFor(() => {
+      expect(runEsSpy).toHaveBeenCalled();
     });
   });
 });

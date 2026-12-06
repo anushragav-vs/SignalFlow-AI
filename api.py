@@ -35,6 +35,7 @@ from src.market_impact import MarketImpactPredictor
 from src.alerts import AlertEngine
 from src.prediction_service import ForexPredictionService
 from src.quant_labs.service import QuantLabsService
+from src.event_study import EventStudyRunConfig, EventStudyService
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("signalflow-api")
@@ -87,6 +88,11 @@ review_service = ReviewService(db=db)
 prediction_service = ForexPredictionService(database=db)
 market_service = MarketTickerService(candle_store=prediction_service.data_manager.store)
 quant_labs_service = QuantLabsService()
+event_study_service = EventStudyService(
+    db=db,
+    candle_store=prediction_service.data_manager.store,
+    registry=market_universe_registry,
+)
 
 
 # -----------------------------------------------------------------------------
@@ -1244,6 +1250,147 @@ def get_quant_validation_prediction_audit(
     limit: int = Query(50, ge=1, le=200),
 ) -> Dict[str, Any]:
     return quant_labs_service.get_prediction_audit(symbol=symbol, limit=limit)
+
+
+# -----------------------------------------------------------------------------
+# Historical News Event Study & Signal Effectiveness Endpoints
+# -----------------------------------------------------------------------------
+class RunEventStudyRequest(BaseModel):
+    symbols: Optional[List[str]] = Field(default=None)
+    windows: List[str] = Field(default_factory=lambda: ["5m", "15m", "1h", "1d", "5d"])
+    sentiments: List[str] = Field(default_factory=lambda: ["Bullish", "Bearish", "Neutral"])
+    min_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    start_date: Optional[str] = Field(default=None)
+    end_date: Optional[str] = Field(default=None)
+    benchmark_methodology: str = Field(default="category_benchmark")
+    deduplicate_events: bool = Field(default=True)
+    dedup_overlap_hours: float = Field(default=24.0, ge=1.0, le=168.0)
+    include_inferred_tickers: bool = Field(default=True)
+    refresh_market_data: bool = Field(default=False)
+    async_mode: bool = Field(default=True)
+
+
+@app.get("/api/event-study/overview")
+def get_event_study_overview(
+    run_id: Optional[str] = None,
+    symbol: Optional[str] = None,
+    sentiment: Optional[str] = None,
+    window: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Returns summary, CAR series, and statistical validation for a Historical Event Study run."""
+    try:
+        return event_study_service.get_overview(
+            run_id=run_id,
+            symbol=symbol,
+            sentiment=sentiment,
+            window=window,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/event-study/events")
+def get_event_study_events(
+    run_id: Optional[str] = None,
+    symbol: Optional[str] = None,
+    sentiment: Optional[str] = None,
+    window: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    primary_only: bool = False,
+    limit: int = Query(default=200, ge=1, le=1000),
+) -> Dict[str, Any]:
+    """Returns individual historical news event observations strictly within the active universe."""
+    limit_val = limit if isinstance(limit, int) else 200
+    try:
+        return event_study_service.get_events(
+            run_id=run_id,
+            symbol=symbol,
+            sentiment=sentiment,
+            window=window,
+            start_date=start_date,
+            end_date=end_date,
+            primary_only=primary_only,
+            limit=limit_val,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/event-study/performance")
+def get_event_study_performance(
+    run_id: Optional[str] = None,
+    symbol: Optional[str] = None,
+    sentiment: Optional[str] = None,
+    window: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Returns signal effectiveness breakdowns by sentiment, confidence bucket, instrument, category, and window."""
+    try:
+        return event_study_service.get_performance(
+            run_id=run_id,
+            symbol=symbol,
+            sentiment=sentiment,
+            window=window,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/event-study/instrument/{symbol:path}")
+def get_event_study_by_instrument(
+    symbol: str = Path(...),
+    run_id: Optional[str] = None,
+    window: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Returns instrument-specific Historical Event Study analytics constrained to active universe."""
+    try:
+        return event_study_service.get_instrument_study(
+            symbol=symbol,
+            run_id=run_id,
+            window=window,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/event-study/run")
+def post_event_study_run(req: RunEventStudyRequest = RunEventStudyRequest()) -> Dict[str, Any]:
+    """Launches a reproducible Historical Event Study analysis (async background execution by default)."""
+    try:
+        cfg = EventStudyRunConfig(
+            symbols=req.symbols,
+            windows=req.windows,  # type: ignore[arg-type]
+            sentiments=req.sentiments,  # type: ignore[arg-type]
+            min_confidence=req.min_confidence,
+            start_date=req.start_date,
+            end_date=req.end_date,
+            benchmark_methodology=req.benchmark_methodology,  # type: ignore[arg-type]
+            deduplicate_events=req.deduplicate_events,
+            dedup_overlap_hours=req.dedup_overlap_hours,
+            include_inferred_tickers=req.include_inferred_tickers,
+            refresh_market_data=req.refresh_market_data,
+        )
+        res = event_study_service.run_study(cfg, async_mode=req.async_mode)
+        return res.model_dump()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/event-study/runs/{run_id}")
+def get_event_study_run_status(run_id: str = Path(...)) -> Dict[str, Any]:
+    """Retrieves exact status and persisted results of a specific Event Study run."""
+    res = event_study_service.get_run(run_id)
+    if res is None:
+        raise HTTPException(status_code=404, detail=f"Event study run '{run_id}' not found.")
+    return res.model_dump()
 
 
 if __name__ == "__main__":

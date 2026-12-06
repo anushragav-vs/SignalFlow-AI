@@ -839,3 +839,190 @@ export interface QuantValidationSummaryResponse {
     };
   };
 }
+
+// Historical News Event Study & Signal Effectiveness Types
+export type EventWindow = '5m' | '15m' | '1h' | '1d' | '5d';
+export type EventBenchmarkMethodology = 'category_benchmark' | 'market_model_ols' | 'usd_index_adjusted' | 'raw_zero_drift';
+export type EventConclusionTier =
+  | 'statistically_supported'
+  | 'exploratory_unadjusted_only'
+  | 'insufficient_sample_size'
+  | 'not_significant'
+  | 'non_directional_baseline';
+
+export interface EventStudyStatisticalSummary {
+  total_matched_events: number;
+  independent_events: number;
+  valid_observations: number;
+  missing_data_count: number;
+  excluded_neutral_for_direction: number;
+  mean_actual_return: number | null;
+  median_actual_return: number | null;
+  mean_benchmark_return: number | null;
+  mean_abnormal_return: number | null;
+  median_abnormal_return: number | null;
+  std_abnormal_return: number | null;
+  cumulative_abnormal_return: number | null;
+  positive_ar_rate: number | null;
+  directional_accuracy: number | null;
+  raw_directional_accuracy: number | null;
+  false_positive_rate: number | null;
+  win_count: number;
+  loss_count: number;
+  win_loss_ratio: number | null;
+  signal_consistency: number | null;
+  ci_95_lower: number | null;
+  ci_95_upper: number | null;
+  t_statistic: number | null;
+  p_value_ttest: number | null;
+  p_value_wilcoxon: number | null;
+  overlapping_cluster_count: number;
+  effective_sample_size: number;
+  cluster_adjusted_t_stat: number | null;
+  cluster_adjusted_p_value: number | null;
+  holm_adjusted_p_value?: number | null;
+  tests_in_family?: number;
+  is_significant_holm?: boolean;
+  conclusion_tier?: EventConclusionTier;
+  significance_status: string;
+  is_statistically_significant: boolean;
+  warnings: string[];
+}
+
+export interface EventStudyBreakdownRow {
+  group_key: string;
+  group_label: string;
+  event_count: number;
+  valid_count: number;
+  missing_count: number;
+  mean_actual_return: number | null;
+  mean_benchmark_return: number | null;
+  mean_abnormal_return: number | null;
+  median_abnormal_return: number | null;
+  cumulative_abnormal_return: number | null;
+  win_rate: number | null;
+  directional_accuracy: number | null;
+  false_positive_rate: number | null;
+  signal_consistency: number | null;
+  p_value_ttest: number | null;
+  cluster_adjusted_p_value?: number | null;
+  holm_adjusted_p_value?: number | null;
+  conclusion_tier?: EventConclusionTier;
+  significance_status: string;
+}
+
+export interface EventStudyCarPoint {
+  event_index: number;
+  event_timestamp: string;
+  symbol: string;
+  sentiment: string;
+  actual_return_pct: number;
+  benchmark_return_pct: number;
+  abnormal_return_pct: number;
+  cumulative_abnormal_return_pct: number;
+  cumulative_actual_return_pct: number;
+  cumulative_benchmark_return_pct: number;
+}
+
+export interface EventStudyObservation {
+  event_key: string;
+  signal_id: number;
+  canonical_symbol: string;
+  asset_class: string;
+  headline: string;
+  sentiment: 'Bullish' | 'Bearish' | 'Neutral';
+  confidence: number;
+  confidence_bucket: string;
+  publisher: string;
+  event_category?: string | null;
+  event_group_id: string;
+  is_primary_in_group: boolean;
+  published_timestamp: string;
+  event_timestamp: string;
+  timestamp_source: string;
+  event_window: EventWindow;
+  candle_timeframe: string;
+  entry_timestamp?: string | null;
+  exit_timestamp?: string | null;
+  entry_price?: number | null;
+  exit_price?: number | null;
+  session_status: string;
+  candle_provider?: string | null;
+  retrieved_at?: string | null;
+  actual_return?: number | null;
+  benchmark_symbol?: string | null;
+  benchmark_methodology: EventBenchmarkMethodology;
+  benchmark_entry_price?: number | null;
+  benchmark_exit_price?: number | null;
+  benchmark_return?: number | null;
+  abnormal_return?: number | null;
+  market_model_alpha?: number | null;
+  market_model_beta?: number | null;
+  direction_correct?: boolean | null;
+  false_positive?: boolean | null;
+  data_status: string;
+  notes?: string | null;
+}
+
+export interface EventStudyOverviewResponse {
+  has_run: boolean;
+  filtered?: boolean;
+  run_id?: string;
+  status: string;
+  message?: string;
+  created_at?: string;
+  completed_at?: string | null;
+  error_message?: string | null;
+  config?: {
+    symbols?: string[] | null;
+    windows: EventWindow[];
+    sentiments: string[];
+    min_confidence: number;
+    start_date?: string | null;
+    end_date?: string | null;
+    benchmark_methodology: EventBenchmarkMethodology;
+    deduplicate_events: boolean;
+    dedup_overlap_hours: number;
+    include_inferred_tickers: boolean;
+    refresh_market_data: boolean;
+  };
+  methodology?: {
+    return_formula?: string;
+    entry_rule?: string;
+    benchmark_policy?: Record<string, string>;
+    neutral_handling?: string;
+    deduplication?: string;
+    significance_guard?: string;
+  };
+  limitations?: string[];
+  overall_summary?: EventStudyStatisticalSummary;
+  window_summaries?: Record<string, EventStudyStatisticalSummary>;
+  car_series?: Record<string, EventStudyCarPoint[]>;
+  breakdowns?: {
+    by_sentiment?: EventStudyBreakdownRow[];
+    by_confidence_bucket?: EventStudyBreakdownRow[];
+    by_instrument?: EventStudyBreakdownRow[];
+    by_event_category?: EventStudyBreakdownRow[];
+    by_window?: EventStudyBreakdownRow[];
+    by_period?: EventStudyBreakdownRow[];
+  };
+  universe_coverage?: {
+    active_universe_count: number;
+    instruments_with_events: string[];
+    instruments_with_valid_returns: string[];
+    raw_matched_events: number;
+    independent_events: number;
+  };
+  recent_runs?: Array<{
+    run_id: string;
+    status: string;
+    created_at: string;
+    completed_at?: string | null;
+  }>;
+}
+
+export interface EventStudyEventsResponse {
+  run_id: string | null;
+  count: number;
+  events: EventStudyObservation[];
+}

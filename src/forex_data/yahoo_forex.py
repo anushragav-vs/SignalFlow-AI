@@ -29,6 +29,7 @@ YAHOO_SYMBOL_MAP = {
 }
 
 YAHOO_TIMEFRAME_MAP = {
+    "5m": {"interval": "5m", "range": "60d"},
     "15m": {"interval": "15m", "range": "5d"},
     "1h": {"interval": "60m", "range": "1mo"},
     "4h": {"interval": "60m", "range": "3mo"},  # Resampled to 4h
@@ -121,6 +122,7 @@ class YahooForexProvider(BaseForexProvider):
         outputsize: int = 500,
         start_date: Optional[str] = None,
         end_date: Optional[str] = None,
+        range_override: Optional[str] = None,
     ) -> List[ForexCandle]:
         """
         Fetches historical candles from Yahoo Finance chart API.
@@ -133,7 +135,8 @@ class YahooForexProvider(BaseForexProvider):
         if not tf_cfg:
             raise ValueError(f"Unsupported timeframe '{timeframe}'. Must be one of {list(YAHOO_TIMEFRAME_MAP.keys())}")
 
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval={tf_cfg['interval']}&range={tf_cfg['range']}"
+        req_range = range_override or tf_cfg["range"]
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval={tf_cfg['interval']}&range={req_range}"
 
         try:
             resp = self.session.get(url, timeout=self.timeout_sec)
