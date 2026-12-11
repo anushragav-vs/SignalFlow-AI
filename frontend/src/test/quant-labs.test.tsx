@@ -4,8 +4,9 @@ import React from 'react';
 import { QuantLabsPage } from '../features/quant-labs/QuantLabsPage';
 import { ResearchLabView } from '../features/quant-labs/ResearchLabView';
 import { PerformanceLabView } from '../features/quant-labs/PerformanceLabView';
+import { PortfolioLabView } from '../features/quant-labs/PortfolioLabView';
 import { Sidebar } from '../components/layout/Sidebar';
-import { api } from '../lib/api-client';
+import { ApiError, api } from '../lib/api-client';
 import type {
   BacktestListItem,
   BacktestRunDetail,
@@ -1678,5 +1679,185 @@ describe('SignalFlow AI - Quant Labs Frontend Suite', () => {
     await waitFor(() => {
       expect(analyzeSpy).toHaveBeenCalled();
     });
+  });
+
+  it('handles Portfolio Analytics empty DB states, 404 ApiError context, save/delete configs, and client validation cleanly', async () => {
+    // 1. Verify ApiError enriches raw FastAPI "Not Found" with HTTP 404 + endpoint URL
+    const rawNotFoundErr = new ApiError(404, 'GET', '/api/portfolio/configs', 'Not Found');
+    expect(rawNotFoundErr.message).toContain('HTTP 404 Not Found');
+    expect(rawNotFoundErr.message).toContain('/api/portfolio/configs');
+
+    vi.spyOn(api, 'getQuantResearchComparisons').mockResolvedValue(mockComparisons);
+    vi.spyOn(api, 'getQuantResearchAblation').mockResolvedValue(mockAblation);
+    vi.spyOn(api, 'getQuantResearchExperiments').mockResolvedValue({ count: 0, mlflow_available: false, experiments: [] });
+    vi.spyOn(api, 'getQuantPerformanceSummary').mockResolvedValue(mockPerf);
+    vi.spyOn(api, 'getQuantValidationSummary').mockResolvedValue(mockValidation);
+
+    // 2. Empty DB (HTTP 200 empty arrays) -> renders clean empty cards with NO error banner
+    const cfgSpy = vi.spyOn(api, 'getPortfolioConfigs').mockResolvedValue({ count: 0, configs: [] });
+    const runsSpy = vi.spyOn(api, 'listPortfolioRuns').mockResolvedValue({ count: 0, runs: [] });
+
+    render(<QuantLabsPage />);
+    fireEvent.click(screen.getByText('Portfolio Analytics'));
+
+    await waitFor(() => {
+      expect(screen.getByText('No portfolio evaluations yet. Configure instruments above and click Run Portfolio Analysis.')).toBeInTheDocument();
+      expect(screen.getByText('No saved portfolio configs yet.')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // Single-fetch guard: should not double-call on initial load
+    expect(cfgSpy).toHaveBeenCalledTimes(1);
+    expect(runsSpy).toHaveBeenCalledTimes(1);
+
+    // 3. Reload when API returns 404 -> displays explicit endpoint error alert instead of bare "Not Found"
+    cfgSpy.mockRejectedValueOnce(new ApiError(404, 'GET', '/api/portfolio/configs', 'Not Found'));
+    fireEvent.click(screen.getByText('Reload'));
+    await waitFor(() => {
+      const alertBox = screen.getByRole('alert');
+      expect(alertBox).toHaveTextContent(/HTTP 404 Not Found/i);
+      expect(alertBox).toHaveTextContent('/api/portfolio/configs');
+    });
+
+    // 4. Reload recovery (HTTP 200) clears the error banner cleanly and renders saved config + delete
+    const savedCfg = {
+      portfolio_id: 'pf_saved_1',
+      name: 'FX Core Config',
+      symbols: ['EURUSD', 'GBPUSD', 'XAUUSD', 'XAGUSD'],
+      timeframe: '1h',
+      optimization_method: 'risk_parity' as const,
+      weights: { EURUSD: 0.25, GBPUSD: 0.25, XAUUSD: 0.25, XAGUSD: 0.25 },
+      config: {
+        portfolio_id: 'pf_saved_1',
+        name: 'FX Core Config',
+        symbols: ['EURUSD', 'GBPUSD', 'XAUUSD', 'XAGUSD'],
+        timeframe: '1h',
+        optimization_method: 'risk_parity' as const,
+        initial_capital: 100000,
+        rebalance_frequency: 'weekly' as const,
+        transaction_cost_bps: 5,
+        constraints: { min_weight: 0, max_weight: 0.6, risk_free_rate_annual: 0.02, covariance_shrinkage: true },
+        train_ratio: 0.7,
+        walk_forward_splits: 3,
+        rolling_corr_window: 24,
+        stress_shock: {
+          shock_name: 'Configured Portfolio Shock',
+          return_shocks: {},
+          uniform_shock_pct: -0.05,
+          volatility_multiplier: 2,
+          correlation_shift: 0.35,
+        },
+      },
+      created_at: '2026-12-06T12:00:00Z',
+      updated_at: '2026-12-06T12:00:00Z',
+    };
+    cfgSpy.mockResolvedValue({ count: 1, configs: [savedCfg] });
+    const saveSpy = vi.spyOn(api, 'savePortfolioConfig').mockResolvedValue(savedCfg);
+    const delSpy = vi.spyOn(api, 'deletePortfolioConfig').mockResolvedValue({ deleted: true, portfolio_id: 'pf_saved_1' });
+
+    fireEvent.click(screen.getByText('Reload'));
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByText('FX Core Config')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('Save Config'));
+    await waitFor(() => {
+      expect(saveSpy).toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getByLabelText('Delete FX Core Config'));
+    await waitFor(() => {
+      expect(delSpy).toHaveBeenCalledWith('pf_saved_1');
+      expect(screen.queryByText('FX Core Config')).not.toBeInTheDocument();
+    });
+  });
+
+  it('validates portfolio inputs client-side and renders partial PortfolioLabView reports without crashing', () => {
+    const onAnalyze = vi.fn();
+    const onSave = vi.fn();
+    const partialReport: PortfolioAnalysisReport = {
+      run_id: 'pfr_partial',
+      name: 'Partial Report',
+      status: 'completed',
+      created_at: '2026-12-06T12:00:00Z',
+      config: {
+        symbols: ['EURUSD', 'GBPUSD'],
+        timeframe: '1h',
+        optimization_method: 'equal_weight',
+        initial_capital: 50000,
+        rebalance_frequency: 'weekly',
+        transaction_cost_bps: 5,
+        constraints: { min_weight: 0, max_weight: 1, risk_free_rate_annual: 0.02, covariance_shrinkage: true },
+        train_ratio: 0.7,
+        walk_forward_splits: 3,
+        rolling_corr_window: 24,
+        stress_shock: { shock_name: 'S', return_shocks: {}, uniform_shock_pct: -0.05, volatility_multiplier: 2, correlation_shift: 0.35 },
+      },
+      data_coverage: {
+        alignment_method: 'exact_timestamp_intersection',
+        common_observations: 35,
+        timeframe: '1h',
+        span_days: 15,
+        annualization_factor: 6048,
+        per_instrument: [],
+        warnings: [],
+        survivorship_disclosure: 'Active universe disclosure.',
+      },
+      resolved_weights: { EURUSD: 0.5, GBPUSD: 0.5 },
+      risk_metrics: {
+        sample_sufficient: true,
+        observations: 35,
+        span_days: 15,
+        annualization_factor: 6048,
+        total_return_pct: 1.2,
+        max_drawdown_pct: 0.8,
+        max_drawdown_abs: 400,
+        benchmark_note: '',
+        avg_turnover_per_rebalance_pct: 0,
+        cumulative_turnover_multiple: 0,
+        total_transaction_costs: 0,
+        cost_drag_pct: 0,
+        final_equity: 50600,
+      },
+      equity_curve: [],
+      risk_contributions: [],
+      optimization_comparison: [],
+      regime_performance: [],
+      stress_tests: [],
+      validation: null,
+      methodology: {},
+      limitations: [],
+      warnings: [],
+    };
+
+    render(
+      <PortfolioLabView
+        universeInstruments={[
+          { symbol: 'EURUSD', display_name: 'EUR/USD', asset_class: 'FOREX', base_currency: 'EUR', quote_currency: 'USD', aliases: [], is_active: true, is_fixed: true, provider_symbols: {}, pip_size: 0.0001, pip_decimal: 4, trading_calendar: '24x5' },
+          { symbol: 'GBPUSD', display_name: 'GBP/USD', asset_class: 'FOREX', base_currency: 'GBP', quote_currency: 'USD', aliases: [], is_active: true, is_fixed: true, provider_symbols: {}, pip_size: 0.0001, pip_decimal: 4, trading_calendar: '24x5' },
+        ]}
+        savedConfigs={[]}
+        runsList={[]}
+        activeReport={partialReport}
+        selectedRunId="pfr_partial"
+        isLoading={false}
+        isRunning={false}
+        actionNotice={null}
+        onSelectRun={() => {}}
+        onRefresh={() => {}}
+        onAnalyze={onAnalyze}
+        onSaveConfig={onSave}
+        onDeleteConfig={() => {}}
+      />
+    );
+
+    // Preset requiring dynamic equities shows clean warning when only fixed FX are loaded
+    fireEvent.click(screen.getByText('Tech Mega-Caps'));
+    expect(screen.getByText(/requires dynamic universe instruments/i)).toBeInTheDocument();
+
+    // Selecting invalid symbols / default 4 symbols when only 2 active -> shows validation error instead of calling backend
+    fireEvent.click(screen.getByText('Run Portfolio Analysis'));
+    expect(onAnalyze).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/outside active universe/i);
   });
 });

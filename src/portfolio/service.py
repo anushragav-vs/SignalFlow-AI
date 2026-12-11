@@ -7,6 +7,7 @@ correlation diagnostics, causal Market Regime attribution, stress testing, and p
 
 from datetime import datetime, timezone
 import logging
+import math
 import threading
 from typing import Any, Dict, List, Optional
 import uuid
@@ -16,6 +17,7 @@ from src.event_study.benchmark import EventStudyBenchmarkProvider
 from src.forex_data.base import ForexCandle
 from src.forex_data.candle_store import ForexCandleStore
 from src.forex_data.yahoo_forex import YahooForexProvider
+from src.market_regime.features import parse_utc_timestamp
 from src.market_regime.models import VALID_REGIME_TIMEFRAMES
 from src.market_universe.registry import MarketUniverseRegistry, market_universe_registry
 from src.portfolio.data_loader import (
@@ -105,6 +107,35 @@ class PortfolioService:
         if len(norm_symbols) > 24:
             raise ValueError("Portfolio cannot exceed the 24-instrument active Market Universe.")
 
+        if not math.isfinite(req.initial_capital) or req.initial_capital <= 0:
+            raise ValueError("Initial capital must be a finite positive amount.")
+        if not math.isfinite(req.transaction_cost_bps) or req.transaction_cost_bps < 0:
+            raise ValueError("Transaction cost bps must be finite and non-negative.")
+
+        start_dt = None
+        end_dt = None
+        if req.start_date:
+            try:
+                start_dt = parse_utc_timestamp(req.start_date)
+            except Exception as exc:
+                raise ValueError(f"Invalid start_date '{req.start_date}': {exc}") from exc
+        if req.end_date:
+            try:
+                end_dt = parse_utc_timestamp(req.end_date)
+            except Exception as exc:
+                raise ValueError(f"Invalid end_date '{req.end_date}': {exc}") from exc
+        if start_dt and end_dt and start_dt > end_dt:
+            raise ValueError(f"start_date ({req.start_date}) cannot be after end_date ({req.end_date}).")
+
+        norm_bench = (req.benchmark_symbol or "").strip().upper() or None
+        if norm_bench is not None and norm_bench != "SPY":
+            norm_b_sym = self.registry.normalize_symbol(norm_bench)
+            if not norm_b_sym or not self.registry.is_supported(norm_b_sym):
+                raise ValueError(
+                    f"Unsupported benchmark_symbol '{req.benchmark_symbol}'. Use 'SPY' or an active Market Universe symbol."
+                )
+            norm_bench = norm_b_sym
+
         validate_simplex_constraints(len(norm_symbols), req.constraints)
 
         norm_weights = req.weights
@@ -122,7 +153,13 @@ class PortfolioService:
                     constraints=req.constraints if req.optimization_method == "custom" else None,
                 )
 
-        return req.model_copy(update={"symbols": norm_symbols, "weights": norm_weights})
+        return req.model_copy(
+            update={
+                "symbols": norm_symbols,
+                "weights": norm_weights,
+                "benchmark_symbol": norm_bench,
+            }
+        )
 
     def _load_candles(
         self,
@@ -311,32 +348,77 @@ class PortfolioService:
         solved_by_method: Dict[str, Dict[str, Any]] = {}
 
         for m_key in methods_to_compare:
-            solved = solve_portfolio_weights(
-                method=m_key,
-                symbols=cfg.symbols,
-                return_matrix_train=r_train,
-                annualization_factor=ann,
-                constraints=cfg.constraints,
-                custom_weights=cfg.weights if m_key == "custom" else None,
-            )
+            try:
+                solved = solve_portfolio_weights(
+                    method=m_key,
+                    symbols=cfg.symbols,
+                    return_matrix_train=r_train,
+                    annualization_factor=ann,
+                    constraints=cfg.constraints,
+                    custom_weights=cfg.weights if m_key == "custom" else None,
+                    raise_on_failure=False,
+                )
+            except ValueError as opt_exc:
+                if m_key == cfg.optimization_method:
+                    failed_report = PortfolioAnalysisReport(
+                        run_id=run_id,
+                        portfolio_id=cfg.portfolio_id,
+                        name=name,
+                        status="failed",
+                        created_at=created_at,
+                        completed_at=datetime.now(timezone.utc).isoformat(),
+                        error_message=str(opt_exc),
+                        config=cfg,
+                        data_coverage=aligned.coverage,
+                        methodology=methodology,
+                        limitations=limitations,
+                        warnings=aligned.coverage.warnings,
+                    )
+                    self.repository.save_run(failed_report)
+                    return failed_report
+                continue
+
             solved_by_method[m_key] = solved
             w_m = solved["weights"]
-            # Evaluate on untouched test slice cleanly
-            oos_sim = simulate_portfolio_path(
-                return_matrix=r_test,
-                return_timestamps=ts_test,
-                symbols=cfg.symbols,
-                target_weights=w_m,
-                initial_capital=cfg.initial_capital,
-                rebalance_frequency=cfg.rebalance_frequency,
-                transaction_cost_bps=cfg.transaction_cost_bps,
-                annualization_factor=ann,
-                risk_free_rate_annual=cfg.constraints.risk_free_rate_annual,
-                benchmark_returns=bench_test,
-                benchmark_symbol=bench_sym,
-                benchmark_note=bench_note,
-                rebalance_every_n_bars=cfg.constraints.rebalance_every_n_bars,
-            )
+            converged = bool(solved["solver_converged"])
+            if not converged and m_key == cfg.optimization_method:
+                failed_report = PortfolioAnalysisReport(
+                    run_id=run_id,
+                    portfolio_id=cfg.portfolio_id,
+                    name=name,
+                    status="failed",
+                    created_at=created_at,
+                    completed_at=datetime.now(timezone.utc).isoformat(),
+                    error_message=str(solved["note"]),
+                    config=cfg,
+                    data_coverage=aligned.coverage,
+                    methodology=methodology,
+                    limitations=limitations,
+                    warnings=aligned.coverage.warnings,
+                )
+                self.repository.save_run(failed_report)
+                return failed_report
+
+            # Evaluate on untouched test slice only when solver converged cleanly
+            oos_metrics_val = None
+            if converged:
+                oos_sim = simulate_portfolio_path(
+                    return_matrix=r_test,
+                    return_timestamps=ts_test,
+                    symbols=cfg.symbols,
+                    target_weights=w_m,
+                    initial_capital=cfg.initial_capital,
+                    rebalance_frequency=cfg.rebalance_frequency,
+                    transaction_cost_bps=cfg.transaction_cost_bps,
+                    annualization_factor=ann,
+                    risk_free_rate_annual=cfg.constraints.risk_free_rate_annual,
+                    benchmark_returns=bench_test,
+                    benchmark_symbol=bench_sym,
+                    benchmark_note=bench_note,
+                    rebalance_every_n_bars=cfg.constraints.rebalance_every_n_bars,
+                )
+                oos_metrics_val = oos_sim.metrics
+
             _, conc_m = compute_risk_contributions_and_concentration(
                 symbols=cfg.symbols,
                 asset_classes=asset_classes,
@@ -349,12 +431,12 @@ class PortfolioService:
                     method=m_key,
                     label=METHOD_LABELS.get(m_key, m_key),
                     weights=w_m,
-                    train_expected_return_pct=solved["train_expected_return_pct"],
-                    train_volatility_pct=solved["train_volatility_pct"],
-                    train_sharpe=solved["train_sharpe"],
-                    oos_metrics=oos_sim.metrics,
+                    train_expected_return_pct=solved["train_expected_return_pct"] if converged else None,
+                    train_volatility_pct=solved["train_volatility_pct"] if converged else None,
+                    train_sharpe=solved["train_sharpe"] if converged else None,
+                    oos_metrics=oos_metrics_val,
                     concentration=conc_m,
-                    solver_converged=bool(solved["solver_converged"]),
+                    solver_converged=converged,
                     note=str(solved["note"]),
                 )
             )

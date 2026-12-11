@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   FlaskConical,
   Gauge,
@@ -127,7 +127,10 @@ export const QuantLabsPage: React.FC = () => {
   const [pfActiveReport, setPfActiveReport] = useState<PortfolioAnalysisReport | null>(null);
   const [isLoadingPf, setIsLoadingPf] = useState<boolean>(false);
   const [isRunningPf, setIsRunningPf] = useState<boolean>(false);
-  const [pfNotice, setPfNotice] = useState<string | null>(null);
+  const [isSavingPfConfig, setIsSavingPfConfig] = useState<boolean>(false);
+  const [pfNotice, setPfNotice] = useState<{ kind: 'info' | 'success' | 'warning' | 'error'; message: string } | null>(null);
+  const pfSelectedRunIdRef = useRef<string | null>(null);
+  const pfRequestSeqRef = useRef<number>(0);
 
   const loadLabData = useCallback(async () => {
     setIsLoading(true);
@@ -334,29 +337,59 @@ export const QuantLabsPage: React.FC = () => {
   }, [activeLab, loadBacktestingData]);
 
   const loadPortfolioData = useCallback(async (targetRunId?: string | null) => {
+    const seq = ++pfRequestSeqRef.current;
     setIsLoadingPf(true);
+    setPfNotice(null);
     try {
       const [cfgRes, runsRes] = await Promise.all([
         api.getPortfolioConfigs(50),
         api.listPortfolioRuns(30),
       ]);
-      setPfConfigs(cfgRes.configs || []);
+      if (seq !== pfRequestSeqRef.current) return;
+
+      const configs = cfgRes.configs || [];
       const runs = runsRes.runs || [];
+      setPfConfigs(configs);
       setPfRunsList(runs);
-      const chosenId = targetRunId || pfSelectedRunId || (runs.length > 0 ? runs[0].run_id : null);
+
+      const currentRef = pfSelectedRunIdRef.current;
+      const validCurrent = currentRef && runs.some((r) => r.run_id === currentRef) ? currentRef : null;
+      const chosenId = targetRunId || validCurrent || (runs.length > 0 ? runs[0].run_id : null);
+
       if (chosenId) {
+        pfSelectedRunIdRef.current = chosenId;
         setPfSelectedRunId(chosenId);
-        const detail = await api.getPortfolioRunDetail(chosenId);
-        setPfActiveReport(detail);
+        try {
+          const detail = await api.getPortfolioRunDetail(chosenId);
+          if (seq !== pfRequestSeqRef.current) return;
+          setPfActiveReport(detail);
+        } catch (detailErr: any) {
+          if (seq !== pfRequestSeqRef.current) return;
+          pfSelectedRunIdRef.current = null;
+          setPfSelectedRunId(null);
+          setPfActiveReport(null);
+          setPfNotice({
+            kind: 'error',
+            message: `Failed to load portfolio run ${chosenId}: ${detailErr?.message || 'Unable to retrieve run details.'}`,
+          });
+        }
       } else {
+        pfSelectedRunIdRef.current = null;
+        setPfSelectedRunId(null);
         setPfActiveReport(null);
       }
     } catch (err: any) {
-      setPfNotice(err?.message || 'Failed to load Portfolio Analytics data.');
+      if (seq !== pfRequestSeqRef.current) return;
+      setPfNotice({
+        kind: 'error',
+        message: `Failed to load Portfolio Analytics workspace: ${err?.message || 'Backend API unavailable.'}`,
+      });
     } finally {
-      setIsLoadingPf(false);
+      if (seq === pfRequestSeqRef.current) {
+        setIsLoadingPf(false);
+      }
     }
-  }, [pfSelectedRunId]);
+  }, []);
 
   useEffect(() => {
     if (activeLab === 'portfolio') {
@@ -365,57 +398,100 @@ export const QuantLabsPage: React.FC = () => {
   }, [activeLab, loadPortfolioData]);
 
   const handleSelectPortfolioRun = async (runId: string) => {
+    const seq = ++pfRequestSeqRef.current;
+    pfSelectedRunIdRef.current = runId;
     setPfSelectedRunId(runId);
     setIsLoadingPf(true);
+    setPfNotice(null);
     try {
       const detail = await api.getPortfolioRunDetail(runId);
+      if (seq !== pfRequestSeqRef.current) return;
       setPfActiveReport(detail);
     } catch (err: any) {
-      setPfNotice(err?.message || `Failed to load portfolio run ${runId}.`);
+      if (seq !== pfRequestSeqRef.current) return;
+      setPfNotice({
+        kind: 'error',
+        message: `Failed to open portfolio run ${runId}: ${err?.message || 'Run not found.'}`,
+      });
     } finally {
-      setIsLoadingPf(false);
+      if (seq === pfRequestSeqRef.current) {
+        setIsLoadingPf(false);
+      }
     }
   };
 
   const handleAnalyzePortfolio = async (payload: PortfolioConfigRequest) => {
+    const seq = ++pfRequestSeqRef.current;
     setIsRunningPf(true);
     setPfNotice(null);
     try {
       const report = await api.analyzePortfolio(payload);
+      if (seq !== pfRequestSeqRef.current) return;
       setPfActiveReport(report);
+      pfSelectedRunIdRef.current = report.run_id;
       setPfSelectedRunId(report.run_id);
-      setPfNotice(`Completed portfolio evaluation ${report.run_id} (${report.status}).`);
+      if (report.status === 'completed') {
+        setPfNotice({ kind: 'success', message: `Completed portfolio evaluation ${report.run_id}.` });
+      } else if (report.status === 'insufficient_data') {
+        setPfNotice({
+          kind: 'warning',
+          message: report.error_message || `Portfolio run ${report.run_id} halted: insufficient historical data.`,
+        });
+      } else {
+        setPfNotice({
+          kind: 'error',
+          message: report.error_message || `Portfolio run ${report.run_id} failed.`,
+        });
+      }
       const [cfgRes, runsRes] = await Promise.all([
         api.getPortfolioConfigs(50),
         api.listPortfolioRuns(30),
       ]);
+      if (seq !== pfRequestSeqRef.current) return;
       setPfConfigs(cfgRes.configs || []);
       setPfRunsList(runsRes.runs || []);
     } catch (err: any) {
-      setPfNotice(err?.message || 'Portfolio evaluation failed.');
+      if (seq !== pfRequestSeqRef.current) return;
+      setPfNotice({
+        kind: 'error',
+        message: `Portfolio analysis failed: ${err?.message || 'Request error.'}`,
+      });
     } finally {
-      setIsRunningPf(false);
+      if (seq === pfRequestSeqRef.current) {
+        setIsRunningPf(false);
+      }
     }
   };
 
   const handleSavePortfolioConfig = async (payload: PortfolioConfigRequest) => {
+    setIsSavingPfConfig(true);
+    setPfNotice(null);
     try {
       const saved = await api.savePortfolioConfig(payload);
-      setPfNotice(`Saved portfolio config "${saved.name}".`);
+      setPfNotice({ kind: 'success', message: `Saved portfolio config "${saved.name}".` });
       const cfgRes = await api.getPortfolioConfigs(50);
       setPfConfigs(cfgRes.configs || []);
     } catch (err: any) {
-      setPfNotice(err?.message || 'Failed to save portfolio configuration.');
+      setPfNotice({
+        kind: 'error',
+        message: `Failed to save portfolio configuration: ${err?.message || 'Validation error.'}`,
+      });
+    } finally {
+      setIsSavingPfConfig(false);
     }
   };
 
   const handleDeletePortfolioConfig = async (portfolioId: string) => {
+    setPfNotice(null);
     try {
       await api.deletePortfolioConfig(portfolioId);
       setPfConfigs((prev) => prev.filter((c) => c.portfolio_id !== portfolioId));
-      setPfNotice(`Deleted saved portfolio config ${portfolioId}.`);
+      setPfNotice({ kind: 'info', message: `Deleted saved portfolio config ${portfolioId}.` });
     } catch (err: any) {
-      setPfNotice(err?.message || 'Failed to delete portfolio configuration.');
+      setPfNotice({
+        kind: 'error',
+        message: `Failed to delete portfolio config ${portfolioId}: ${err?.message || 'Delete error.'}`,
+      });
     }
   };
 
@@ -803,7 +879,9 @@ export const QuantLabsPage: React.FC = () => {
           selectedRunId={pfSelectedRunId}
           isLoading={isLoadingPf}
           isRunning={isRunningPf}
-          actionNotice={pfNotice}
+          isSavingConfig={isSavingPfConfig}
+          feedback={pfNotice}
+          actionNotice={pfNotice?.message || null}
           onSelectRun={handleSelectPortfolioRun}
           onRefresh={() => loadPortfolioData()}
           onAnalyze={handleAnalyzePortfolio}

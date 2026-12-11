@@ -113,6 +113,9 @@ def run_portfolio_validation(
             constraints=cfg.constraints,
             custom_weights=cfg.weights,
         )
+        if not solved["solver_converged"]:
+            warnings.append(f"Walk-forward fold {fold_id} skipped: {solved['note']}")
+            continue
         fold_w = solved["weights"]  # type: ignore[assignment]
         sim_sel = simulate_portfolio_path(
             return_matrix=r_f_te,

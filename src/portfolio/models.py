@@ -130,6 +130,7 @@ class PortfolioRiskMetrics(BaseModel):
     sortino_ratio: Optional[float] = None
     max_drawdown_pct: float
     max_drawdown_abs: float
+    ulcer_index: float = 0.0
     calmar_ratio: Optional[float] = None
     var_95_pct: Optional[float] = None
     cvar_95_pct: Optional[float] = None

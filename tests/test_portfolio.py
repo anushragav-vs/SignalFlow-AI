@@ -12,8 +12,10 @@ from datetime import datetime, timedelta, timezone
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 import numpy as np
 from fastapi import HTTPException
+from scipy.optimize import OptimizeResult
 
 import api as api_module
 from src.event_study.benchmark import BenchmarkBar
@@ -374,5 +376,119 @@ class TestPortfolioEngine(unittest.TestCase):
             with self.assertRaises(HTTPException) as ctx404:
                 api_module.get_portfolio_run_detail("pfr_does_not_exist")
             self.assertEqual(ctx404.exception.status_code, 404)
+
+            with self.assertRaises(HTTPException) as ctx400_blank:
+                api_module.get_portfolio_run_detail("   ")
+            self.assertEqual(ctx400_blank.exception.status_code, 400)
+
+            deleted = api_module.delete_portfolio_config(saved["portfolio_id"])
+            self.assertTrue(deleted["deleted"])
+
+            with self.assertRaises(HTTPException) as ctx404_del:
+                api_module.delete_portfolio_config("pf_nonexistent")
+            self.assertEqual(ctx404_del.exception.status_code, 404)
         finally:
             api_module.portfolio_service = orig_svc
+
+    def test_route_registration_empty_db_and_corrupted_rows(self):
+        registered = {
+            (r.path, tuple(sorted(r.methods)))
+            for r in api_module.app.routes
+            if getattr(r, "path", "").startswith("/api/portfolio")
+        }
+        expected = {
+            ("/api/portfolio/configs", ("GET",)),
+            ("/api/portfolio/configs", ("POST",)),
+            ("/api/portfolio/configs/{portfolio_id}", ("DELETE",)),
+            ("/api/portfolio/runs", ("GET",)),
+            ("/api/portfolio/runs/{run_id}", ("GET",)),
+            ("/api/portfolio/analyze", ("POST",)),
+        }
+        self.assertTrue(expected.issubset(registered))
+
+        # Empty DB returns cleanly without 404/500
+        self.assertEqual(self.service.list_configs(), [])
+        self.assertEqual(self.service.list_runs(), [])
+
+        # Invalid date ordering & unknown benchmark fail cleanly
+        with self.assertRaises(ValueError):
+            self.service.validate_config(
+                PortfolioConfigRequest(
+                    symbols=["EURUSD", "GBPUSD"],
+                    timeframe="1h",
+                    start_date="2026-11-10",
+                    end_date="2026-11-01",
+                )
+            )
+        with self.assertRaises(ValueError):
+            self.service.validate_config(
+                PortfolioConfigRequest(
+                    symbols=["EURUSD", "GBPUSD"],
+                    timeframe="1h",
+                    benchmark_symbol="UNKNOWN_BENCH",
+                )
+            )
+
+        # Corrupted SQLite rows in portfolio_configs / portfolio_runs are skipped without breaking list APIs
+        with self.service.repository._get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO portfolio_configs (
+                    portfolio_id, name, symbols_json, timeframe, optimization_method,
+                    weights_json, config_json, created_at, updated_at
+                ) VALUES ('pf_corrupt', 'Bad', 'not-json', '1h', 'equal_weight', '{}', '{}', '2026-12-01', '2026-12-01')
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO portfolio_runs (
+                    run_id, portfolio_id, name, status, symbols_json, timeframe,
+                    optimization_method, created_at, report_json
+                ) VALUES ('pfr_corrupt', NULL, 'BadRun', 'completed', 'not-json', '1h', 'equal_weight', '2026-12-01', 'bad')
+                """
+            )
+        self.assertEqual(self.service.list_configs(), [])
+        self.assertEqual(self.service.list_runs(), [])
+        self.assertIsNone(self.service.get_run("pfr_corrupt"))
+
+    def test_optimizer_failure_zero_vol_and_nan_safety(self):
+        # Zero-volatility constant series -> optimization fails honestly rather than claiming convergence
+        r_const = np.zeros((40, 3), dtype=float)
+        res_zero = solve_portfolio_weights(
+            method="min_variance",
+            symbols=["EURUSD", "GBPUSD", "XAUUSD"],
+            return_matrix_train=r_const,
+            annualization_factor=252.0,
+            constraints=OptimizationConstraints(),
+        )
+        self.assertFalse(res_zero["solver_converged"])
+        self.assertIn("zero-variance", str(res_zero["note"]))
+
+        # NaN/Inf returns exceeding threshold raise clean ValueError
+        r_nan = np.full((30, 2), np.nan, dtype=float)
+        with self.assertRaises(ValueError):
+            solve_portfolio_weights(
+                method="max_sharpe",
+                symbols=["EURUSD", "GBPUSD"],
+                return_matrix_train=r_nan,
+                annualization_factor=252.0,
+                constraints=OptimizationConstraints(),
+            )
+
+        # Service marks report status='failed' when primary SLSQP solver fails or returns NaN weights
+        for sym, sd in (("EURUSD", 31), ("GBPUSD", 32), ("XAUUSD", 33)):
+            self.service.candle_store.save_candles(_make_synthetic_candles(sym, "1h", count=70, seed=sd))
+
+        failed_opt = OptimizeResult(x=np.array([np.nan, np.nan, np.nan]), fun=np.nan, success=False, message="SLSQP failed")
+        with patch("src.portfolio.optimizer.minimize", return_value=failed_opt):
+            report = self.service.analyze_portfolio(
+                PortfolioConfigRequest(
+                    symbols=["EURUSD", "GBPUSD", "XAUUSD"],
+                    timeframe="1h",
+                    optimization_method="min_variance",
+                    save_config=False,
+                )
+            )
+        self.assertEqual(report.status, "failed")
+        self.assertIsNone(report.risk_metrics)
+        self.assertIn("failed", report.error_message.lower())

@@ -1707,10 +1707,13 @@ def post_portfolio_config(req: PortfolioConfigRequest) -> Dict[str, Any]:
 @app.delete("/api/portfolio/configs/{portfolio_id}")
 def delete_portfolio_config(portfolio_id: str = Path(...)) -> Dict[str, Any]:
     """Deletes a saved portfolio configuration by ID."""
-    deleted = portfolio_service.delete_config(portfolio_id)
+    pid = portfolio_id.strip()
+    if not pid:
+        raise HTTPException(status_code=400, detail="Portfolio ID must not be blank.")
+    deleted = portfolio_service.delete_config(pid)
     if not deleted:
-        raise HTTPException(status_code=404, detail=f"Portfolio config '{portfolio_id}' not found.")
-    return {"deleted": True, "portfolio_id": portfolio_id}
+        raise HTTPException(status_code=404, detail=f"Portfolio config '{pid}' not found.")
+    return {"deleted": True, "portfolio_id": pid}
 
 
 @app.get("/api/portfolio/runs")
@@ -1724,9 +1727,12 @@ def get_portfolio_runs(limit: int = Query(default=30, ge=1, le=100)) -> Dict[str
 @app.get("/api/portfolio/runs/{run_id}")
 def get_portfolio_run_detail(run_id: str = Path(...)) -> Dict[str, Any]:
     """Retrieves full persisted portfolio analytics, risk decomposition, stress tests, and validation."""
-    report = portfolio_service.get_run(run_id)
+    rid = run_id.strip()
+    if not rid:
+        raise HTTPException(status_code=400, detail="Portfolio run_id must not be blank.")
+    report = portfolio_service.get_run(rid)
     if report is None:
-        raise HTTPException(status_code=404, detail=f"Portfolio run '{run_id}' not found.")
+        raise HTTPException(status_code=404, detail=f"Portfolio run '{rid}' not found.")
     return report.model_dump()
 
 
