@@ -1,9 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowUpDown,
   BarChart3,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
   FlaskConical,
   Layers,
   ListChecks,
@@ -38,8 +42,14 @@ import type {
   BacktestStrategyType,
   MarketRegimeType,
   RegimeTimeframe,
+  StrategyDiagnosis,
+  TradeExplanation,
+  TradeExplorerResponse,
   UniverseInstrument,
 } from '../../types';
+import { apiClient } from '../../lib/api-client';
+import { StrategyDiagnosisPanel } from './StrategyDiagnosisPanel';
+import { TradeDetailModal } from './TradeDetailModal';
 
 interface BacktestingLabViewProps {
   universeInstruments: UniverseInstrument[];
@@ -71,7 +81,7 @@ interface BacktestingLabViewProps {
   }) => void;
 }
 
-type SubTab = 'summary' | 'regimes-trades' | 'validation';
+type SubTab = 'summary' | 'diagnosis' | 'regimes-trades' | 'validation';
 
 const TIMEFRAMES: RegimeTimeframe[] = ['5m', '15m', '1h', '4h', '1D'];
 const REGIME_OPTIONS: Array<{ key: MarketRegimeType; label: string }> = [
@@ -173,7 +183,153 @@ export const BacktestingLabView: React.FC<BacktestingLabViewProps> = ({
   // Chart series toggles (inspired by reference image strip)
   const [showBaseline, setShowBaseline] = useState<boolean>(true);
   const [showDrawdownBand, setShowDrawdownBand] = useState<boolean>(true);
+
+  // Explainability & Interactive Trade Explorer state
+  const [diagnosis, setDiagnosis] = useState<StrategyDiagnosis | null>(null);
+  const [isLoadingDiag, setIsLoadingDiag] = useState<boolean>(false);
+  const [diagError, setDiagError] = useState<string | null>(null);
+
+  const [tradeOutcomeFilter, setTradeOutcomeFilter] = useState<string>('ALL');
+  const [tradeDirectionFilter, setTradeDirectionFilter] = useState<string>('ALL');
   const [tradeRegimeFilter, setTradeRegimeFilter] = useState<string>('ALL');
+  const [tradeExitFilter, setTradeExitFilter] = useState<string>('all');
+  const [tradeStartDate, setTradeStartDate] = useState<string>('');
+  const [tradeEndDate, setTradeEndDate] = useState<string>('');
+  const [tradeSortBy, setTradeSortBy] = useState<string>('entry_time');
+  const [tradeSortOrder, setTradeSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [tradePage, setTradePage] = useState<number>(1);
+
+  const [explorerResp, setExplorerResp] = useState<TradeExplorerResponse | null>(null);
+  const [isLoadingExplorer, setIsLoadingExplorer] = useState<boolean>(false);
+  const [explorerError, setExplorerError] = useState<string | null>(null);
+
+  const [selectedTradeDetail, setSelectedTradeDetail] = useState<TradeExplanation | null>(null);
+  const [isLoadingTradeDetail, setIsLoadingTradeDetail] = useState<boolean>(false);
+  const [tradeDetailError, setTradeDetailError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTradePage(1);
+  }, [
+    activeRun?.run_id,
+    tradeOutcomeFilter,
+    tradeDirectionFilter,
+    tradeRegimeFilter,
+    tradeExitFilter,
+    tradeStartDate,
+    tradeEndDate,
+    tradeSortBy,
+    tradeSortOrder,
+  ]);
+
+  useEffect(() => {
+    const runId = activeRun?.run_id;
+    if (!runId || activeRun?.status !== 'completed') {
+      setDiagnosis(null);
+      setDiagError(null);
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingDiag(true);
+    setDiagError(null);
+    apiClient
+      .getBacktestDiagnostics(runId)
+      .then((res) => {
+        if (!cancelled) setDiagnosis(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setDiagnosis(null);
+          setDiagError(err instanceof Error ? err.message : 'Unable to fetch diagnostics');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingDiag(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRun?.run_id, activeRun?.status]);
+
+  useEffect(() => {
+    const runId = activeRun?.run_id;
+    if (!runId || activeRun?.status !== 'completed') {
+      setExplorerResp(null);
+      setExplorerError(null);
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingExplorer(true);
+    setExplorerError(null);
+    apiClient
+      .getBacktestTrades(runId, {
+        outcome: tradeOutcomeFilter,
+        direction: tradeDirectionFilter,
+        regime: tradeRegimeFilter,
+        exit_reason: tradeExitFilter,
+        start_date: tradeStartDate || undefined,
+        end_date: tradeEndDate || undefined,
+        sort_by: tradeSortBy,
+        sort_order: tradeSortOrder,
+        page: tradePage,
+        page_size: 25,
+      })
+      .then((res) => {
+        if (!cancelled) setExplorerResp(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setExplorerResp(null);
+          setExplorerError(err instanceof Error ? err.message : 'Unable to fetch trade explorer');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingExplorer(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeRun?.run_id,
+    activeRun?.status,
+    tradeOutcomeFilter,
+    tradeDirectionFilter,
+    tradeRegimeFilter,
+    tradeExitFilter,
+    tradeStartDate,
+    tradeEndDate,
+    tradeSortBy,
+    tradeSortOrder,
+    tradePage,
+  ]);
+
+  const handleRefreshExplain = async () => {
+    if (!activeRun?.run_id) return;
+    setIsLoadingDiag(true);
+    setDiagError(null);
+    try {
+      const res = await apiClient.explainBacktest(activeRun.run_id, true);
+      setDiagnosis(res.diagnosis);
+    } catch (err) {
+      setDiagError(err instanceof Error ? err.message : 'Recomputation failed');
+    } finally {
+      setIsLoadingDiag(false);
+    }
+  };
+
+  const handleInspectTrade = async (tradeId: number) => {
+    if (!activeRun?.run_id) return;
+    setSelectedTradeDetail(null);
+    setTradeDetailError(null);
+    setIsLoadingTradeDetail(true);
+    try {
+      const detail = await apiClient.getBacktestTradeDetail(activeRun.run_id, tradeId);
+      setSelectedTradeDetail(detail);
+    } catch (err) {
+      setTradeDetailError(err instanceof Error ? err.message : `Unable to load trade #${tradeId}`);
+    } finally {
+      setIsLoadingTradeDetail(false);
+    }
+  };
 
   const toggleAllowedRegime = (reg: MarketRegimeType) => {
     setAllowedRegimes((prev) => (prev.includes(reg) ? prev.filter((r) => r !== reg) : [...prev, reg]));
@@ -676,6 +832,15 @@ export const BacktestingLabView: React.FC<BacktestingLabViewProps> = ({
                       Summary
                     </button>
                     <button
+                      onClick={() => setSubTab('diagnosis')}
+                      className={`px-3 py-1 rounded-md text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer ${
+                        subTab === 'diagnosis' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <Compass className="w-3.5 h-3.5" />
+                      Why Win/Lose
+                    </button>
+                    <button
                       onClick={() => setSubTab('regimes-trades')}
                       className={`px-3 py-1 rounded-md text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer ${
                         subTab === 'regimes-trades' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
@@ -708,6 +873,17 @@ export const BacktestingLabView: React.FC<BacktestingLabViewProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* SUB-TAB 1B: STRATEGY DIAGNOSIS & PERFORMANCE ATTRIBUTION */}
+              {subTab === 'diagnosis' && (
+                <StrategyDiagnosisPanel
+                  activeRun={activeRun}
+                  diagnosis={diagnosis}
+                  isLoading={isLoadingDiag}
+                  error={diagError}
+                  onRefreshExplain={handleRefreshExplain}
+                />
+              )}
 
               {/* SUB-TAB 1: SUMMARY (Matches dark institutional reference UI) */}
               {subTab === 'summary' && m && (
@@ -1142,28 +1318,235 @@ export const BacktestingLabView: React.FC<BacktestingLabViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Trade History Ledger */}
+                  {/* Interactive Trade Explorer (Filter, Sort, Paginate, Click to Inspect) */}
                   <div className="p-4 rounded-xl bg-[#090f1d] border border-[#16233b] space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <h4 className="text-xs font-mono uppercase tracking-wider text-slate-300">
-                        Simulated Trade History ({filteredTrades.length} Trades)
-                      </h4>
-                      <select
-                        aria-label="Filter Trades by Entry Regime"
-                        value={tradeRegimeFilter}
-                        onChange={(e) => setTradeRegimeFilter(e.target.value)}
-                        className="px-2.5 py-1 rounded bg-[#0d1627] border border-[#16233b] text-[11px] font-mono text-white"
-                      >
-                        <option value="ALL">All Entry Regimes</option>
-                        {REGIME_OPTIONS.map((r) => (
-                          <option key={r.key} value={r.key}>
-                            {r.label}
-                          </option>
-                        ))}
-                      </select>
+                    <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-mono uppercase tracking-wider text-slate-300">
+                          Simulated Trade History &amp; Interactive Explorer ({explorerResp ? `${explorerResp.filtered_trades} / ${explorerResp.total_trades}` : filteredTrades.length} Trades)
+                        </h4>
+                        <p className="text-[10px] font-mono text-slate-500">
+                          Click any trade row to open its full causal entry evidence, MFE/MAE path, cost decomposition, and exit diagnosis.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                        <select
+                          aria-label="Filter Trades by Outcome"
+                          value={tradeOutcomeFilter}
+                          onChange={(e) => setTradeOutcomeFilter(e.target.value)}
+                          className="px-2 py-1 rounded bg-[#0d1627] border border-[#16233b] text-white"
+                        >
+                          <option value="ALL">All Outcomes</option>
+                          <option value="WIN">Winning Only</option>
+                          <option value="LOSS">Losing Only</option>
+                          <option value="BREAKEVEN">Breakeven</option>
+                        </select>
+                        <select
+                          aria-label="Filter Trades by Direction"
+                          value={tradeDirectionFilter}
+                          onChange={(e) => setTradeDirectionFilter(e.target.value)}
+                          className="px-2 py-1 rounded bg-[#0d1627] border border-[#16233b] text-white"
+                        >
+                          <option value="ALL">All Sides</option>
+                          <option value="LONG">Long</option>
+                          <option value="SHORT">Short</option>
+                        </select>
+                        <select
+                          aria-label="Filter Trades by Entry Regime"
+                          value={tradeRegimeFilter}
+                          onChange={(e) => setTradeRegimeFilter(e.target.value)}
+                          className="px-2 py-1 rounded bg-[#0d1627] border border-[#16233b] text-white"
+                        >
+                          <option value="ALL">All Entry Regimes</option>
+                          {REGIME_OPTIONS.map((r) => (
+                            <option key={r.key} value={r.key}>
+                              {r.label}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="Filter Trades by Exit Category"
+                          value={tradeExitFilter}
+                          onChange={(e) => setTradeExitFilter(e.target.value)}
+                          className="px-2 py-1 rounded bg-[#0d1627] border border-[#16233b] text-white"
+                        >
+                          <option value="all">All Exit Reasons</option>
+                          <option value="stop_loss">Stop Loss</option>
+                          <option value="take_profit">Take Profit</option>
+                          <option value="trailing_stop">Trailing Stop</option>
+                          <option value="strategy_reversal">Strategy Reversal</option>
+                          <option value="end_of_test">End of Test</option>
+                        </select>
+                        <select
+                          aria-label="Sort Trades By"
+                          value={tradeSortBy}
+                          onChange={(e) => setTradeSortBy(e.target.value)}
+                          className="px-2 py-1 rounded bg-[#0d1627] border border-[#16233b] text-cyan-300"
+                        >
+                          <option value="entry_time">Sort: Entry Time</option>
+                          <option value="net_pnl">Sort: Net PnL</option>
+                          <option value="return_pct">Sort: Return %</option>
+                          <option value="mfe">Sort: MFE %</option>
+                          <option value="mae">Sort: MAE %</option>
+                          <option value="holding_bars">Sort: Duration</option>
+                        </select>
+                        <button
+                          onClick={() => setTradeSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'))}
+                          aria-label="Toggle Sort Order"
+                          className="px-2 py-1 rounded bg-[#0d1627] border border-[#16233b] text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"
+                        >
+                          <ArrowUpDown className="w-3 h-3" />
+                          {tradeSortOrder.toUpperCase()}
+                        </button>
+                      </div>
                     </div>
 
-                    {filteredTrades.length === 0 ? (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                      <span className="text-slate-500">Date Filter:</span>
+                      <input
+                        type="date"
+                        aria-label="Trade Explorer Start Date"
+                        value={tradeStartDate}
+                        onChange={(e) => setTradeStartDate(e.target.value)}
+                        className="px-2 py-0.5 rounded bg-[#0d1627] border border-[#16233b] text-slate-200"
+                      />
+                      <span className="text-slate-500">to</span>
+                      <input
+                        type="date"
+                        aria-label="Trade Explorer End Date"
+                        value={tradeEndDate}
+                        onChange={(e) => setTradeEndDate(e.target.value)}
+                        className="px-2 py-0.5 rounded bg-[#0d1627] border border-[#16233b] text-slate-200"
+                      />
+                      {(tradeStartDate || tradeEndDate || tradeOutcomeFilter !== 'ALL' || tradeDirectionFilter !== 'ALL' || tradeRegimeFilter !== 'ALL' || tradeExitFilter !== 'all') && (
+                        <button
+                          onClick={() => {
+                            setTradeOutcomeFilter('ALL');
+                            setTradeDirectionFilter('ALL');
+                            setTradeRegimeFilter('ALL');
+                            setTradeExitFilter('all');
+                            setTradeStartDate('');
+                            setTradeEndDate('');
+                          }}
+                          className="px-2 py-0.5 rounded bg-slate-800 text-amber-300 cursor-pointer"
+                        >
+                          Reset Filters
+                        </button>
+                      )}
+                    </div>
+
+                    {explorerError && (
+                      <div className="p-2 rounded bg-amber-950/30 border border-amber-800/40 text-[11px] text-amber-200">
+                        Explorer endpoint unavailable ({explorerError}); displaying base run ledger rows.
+                      </div>
+                    )}
+
+                    {isLoadingExplorer ? (
+                      <div className="py-6 text-center text-xs text-slate-400 font-mono">
+                        Loading filtered trade explanations...
+                      </div>
+                    ) : explorerResp ? (
+                      explorerResp.trades.length === 0 ? (
+                        <div className="py-6 text-center text-xs text-slate-400">
+                          No simulated trades match the active filters.
+                        </div>
+                      ) : (
+                        <>
+                          <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                            <table className="w-full text-[11px] font-mono">
+                              <thead className="sticky top-0 bg-[#090f1d]">
+                                <tr className="text-slate-400 border-b border-slate-800">
+                                  <th className="py-1.5 text-left">#</th>
+                                  <th className="py-1.5 text-left">Sym / Dir</th>
+                                  <th className="py-1.5 text-left">Entry → Exit</th>
+                                  <th className="py-1.5 text-right">Entry / Exit Px</th>
+                                  <th className="py-1.5 text-right">Gross</th>
+                                  <th className="py-1.5 text-right">Costs</th>
+                                  <th className="py-1.5 text-right">Net PnL (%)</th>
+                                  <th className="py-1.5 text-right">MFE / MAE</th>
+                                  <th className="py-1.5 text-left pl-2">Regime</th>
+                                  <th className="py-1.5 text-left">Exit</th>
+                                  <th className="py-1.5 text-left">Explain Status</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {explorerResp.trades.map((t) => (
+                                  <tr
+                                    key={t.trade_id}
+                                    onClick={() => handleInspectTrade(t.trade_id)}
+                                    className="border-b border-slate-800/50 hover:bg-[#0d1627] cursor-pointer transition-colors"
+                                  >
+                                    <td className="py-1.5 text-slate-400">#{t.trade_id}</td>
+                                    <td className="py-1.5">
+                                      <span className="text-slate-200 mr-1">{t.symbol}</span>
+                                      <span className={`font-bold ${t.direction === 'LONG' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                        {t.direction}
+                                      </span>
+                                    </td>
+                                    <td className="py-1.5 text-slate-300 whitespace-nowrap">
+                                      {t.entry_timestamp.slice(5, 16).replace('T', ' ')} → {t.exit_timestamp.slice(5, 16).replace('T', ' ')} ({t.holding_bars}b)
+                                    </td>
+                                    <td className="py-1.5 text-right text-slate-300">
+                                      {t.entry_price.toFixed(4)} / {t.exit_price.toFixed(4)}
+                                    </td>
+                                    <td className={`py-1.5 text-right ${t.gross_pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                                      {fmtMoney(t.gross_pnl, true)}
+                                    </td>
+                                    <td className="py-1.5 text-right text-amber-300">-${t.total_cost.toFixed(2)}</td>
+                                    <td className={`py-1.5 text-right font-bold ${t.net_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                      {fmtMoney(t.net_pnl, true)} ({t.return_pct.toFixed(2)}%)
+                                    </td>
+                                    <td className="py-1.5 text-right text-slate-300">
+                                      <span className="text-emerald-300">{t.mfe_pct != null ? `+${t.mfe_pct.toFixed(2)}%` : 'N/A'}</span>
+                                      {' / '}
+                                      <span className="text-rose-300">{t.mae_pct != null ? `-${t.mae_pct.toFixed(2)}%` : 'N/A'}</span>
+                                    </td>
+                                    <td className="py-1.5 pl-2 text-cyan-300">{t.entry_regime}</td>
+                                    <td className="py-1.5 text-slate-300">{t.exit_category.replace('_', ' ')}</td>
+                                    <td className="py-1.5">
+                                      <span
+                                        className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                                          t.explainability_status === 'complete'
+                                            ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300'
+                                            : t.explainability_status === 'partial'
+                                            ? 'bg-cyan-950/60 border-cyan-700/60 text-cyan-300'
+                                            : 'bg-amber-950/60 border-amber-700/60 text-amber-300'
+                                        }`}
+                                      >
+                                        {t.explainability_status}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                          {explorerResp.total_pages > 1 && (
+                            <div className="flex items-center justify-between pt-2 border-t border-slate-800/70 text-[11px] font-mono text-slate-400">
+                              <span>
+                                Page {explorerResp.page} of {explorerResp.total_pages} ({explorerResp.filtered_trades} filtered)
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  onClick={() => setTradePage((p) => Math.max(1, p - 1))}
+                                  disabled={explorerResp.page <= 1}
+                                  className="px-2 py-1 rounded bg-[#0d1627] border border-slate-700 text-slate-200 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+                                >
+                                  <ChevronLeft className="w-3 h-3" /> Prev
+                                </button>
+                                <button
+                                  onClick={() => setTradePage((p) => Math.min(explorerResp.total_pages, p + 1))}
+                                  disabled={explorerResp.page >= explorerResp.total_pages}
+                                  className="px-2 py-1 rounded bg-[#0d1627] border border-slate-700 text-slate-200 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+                                >
+                                  Next <ChevronRight className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )
+                    ) : filteredTrades.length === 0 ? (
                       <div className="py-6 text-center text-xs text-slate-400">
                         No simulated trades match this regime filter.
                       </div>
@@ -1187,7 +1570,11 @@ export const BacktestingLabView: React.FC<BacktestingLabViewProps> = ({
                           </thead>
                           <tbody>
                             {filteredTrades.slice(0, 150).map((t) => (
-                              <tr key={t.trade_id} className="border-b border-slate-800/50 hover:bg-[#0d1627]/70">
+                              <tr
+                                key={t.trade_id}
+                                onClick={() => handleInspectTrade(t.trade_id)}
+                                className="border-b border-slate-800/50 hover:bg-[#0d1627]/70 cursor-pointer"
+                              >
                                 <td className="py-1.5 text-slate-400">{t.trade_id}</td>
                                 <td className={`py-1.5 font-bold ${t.direction === 'LONG' ? 'text-emerald-400' : 'text-rose-400'}`}>
                                   {t.direction}
@@ -1421,6 +1808,16 @@ export const BacktestingLabView: React.FC<BacktestingLabViewProps> = ({
           )}
         </div>
       </div>
+
+      <TradeDetailModal
+        trade={selectedTradeDetail}
+        isLoading={isLoadingTradeDetail}
+        error={tradeDetailError}
+        onClose={() => {
+          setSelectedTradeDetail(null);
+          setTradeDetailError(null);
+        }}
+      />
     </div>
   );
 };

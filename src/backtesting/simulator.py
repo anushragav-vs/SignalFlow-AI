@@ -300,8 +300,12 @@ class CausalExecutionSimulator:
         accrued_swap = 0.0
         sl_price: Optional[float] = None
         tp_price: Optional[float] = None
+        initial_sl_price: Optional[float] = None
+        initial_tp_price: Optional[float] = None
         trail_dist: Optional[float] = None
         trail_extreme = 0.0
+        entry_allocated_cap = 0.0
+        entry_indicators_snap: Dict[str, Any] = {}
         pending_decision: Optional[Tuple[StrategyDecision, str, int, RegimeFeatures]] = None
 
         trades: List[SimulatedTrade] = []
@@ -322,7 +326,7 @@ class CausalExecutionSimulator:
             exit_candle_idx: int,
             exit_reason: str,
         ) -> float:
-            nonlocal cash_equity, gross_cash_equity, pos_dir, total_costs_paid
+            nonlocal cash_equity, gross_cash_equity, pos_dir, total_costs_paid, initial_sl_price, initial_tp_price, entry_allocated_cap, entry_indicators_snap
             exit_c = clean_candles[exit_candle_idx]
             exit_reg = bar_regimes.get(exit_candle_idx, entry_regime)
             if pos_dir > 0:
@@ -392,9 +396,19 @@ class CausalExecutionSimulator:
                     total_cost=round(t_cost, 2),
                     net_pnl=round(net_pnl, 2),
                     return_pct=round(ret_pct, 4),
+                    initial_capital=round(float(execution.initial_capital), 2),
+                    allocated_capital=round(entry_allocated_cap, 2) if entry_allocated_cap > 0 else round(notional, 2),
+                    initial_stop_loss=round(initial_sl_price, 6) if initial_sl_price is not None else None,
+                    initial_take_profit=round(initial_tp_price, 6) if initial_tp_price is not None else None,
+                    trailing_stop_distance=round(trail_dist, 6) if trail_dist is not None else None,
+                    entry_indicators=dict(entry_indicators_snap),
                 )
             )
             pos_dir = 0
+            initial_sl_price = None
+            initial_tp_price = None
+            entry_allocated_cap = 0.0
+            entry_indicators_snap = {}
             return exit_spread + exit_slip + exit_comm + total_swap
 
         for s_idx, ci in enumerate(eval_indices):
@@ -449,6 +463,21 @@ class CausalExecutionSimulator:
                             entry_ts = c.timestamp
                             entry_regime = sig_reg
                             entry_reason = dec.reason
+                            entry_allocated_cap = notional
+                            entry_indicators_snap = {
+                                "adx": round(float(sig_feat.adx), 3) if sig_feat.adx is not None else None,
+                                "atr": round(float(sig_feat.atr), 6) if sig_feat.atr is not None else None,
+                                "atr_norm": round(float(sig_feat.atr_norm), 6) if sig_feat.atr_norm is not None else None,
+                                "ma_slope_norm": round(float(sig_feat.ma_slope_norm), 6) if sig_feat.ma_slope_norm is not None else None,
+                                "efficiency_ratio": round(float(sig_feat.efficiency_ratio), 4) if sig_feat.efficiency_ratio is not None else None,
+                                "vol_percentile": round(float(sig_feat.vol_percentile) * 100.0, 2) if sig_feat.vol_percentile is not None else None,
+                                "ema_fast": round(float(ind["ema_fast"][sig_idx]), 6) if ind["ema_fast"][sig_idx] is not None else None,
+                                "ema_slow": round(float(ind["ema_slow"][sig_idx]), 6) if ind["ema_slow"][sig_idx] is not None else None,
+                                "rsi_14": round(float(ind["rsi"][sig_idx]), 2) if ind["rsi"][sig_idx] is not None else None,
+                                "bb_zscore": round(float(ind["bb_z"][sig_idx]), 3) if ind["bb_z"][sig_idx] is not None else None,
+                                "prior_high": round(float(ind["prior_high"][sig_idx]), 6) if ind["prior_high"][sig_idx] is not None else None,
+                                "prior_low": round(float(ind["prior_low"][sig_idx]), 6) if ind["prior_low"][sig_idx] is not None else None,
+                            }
                             trail_extreme = entry_fill_price
                             trail_dist = dec.trailing_stop_distance
 
@@ -469,6 +498,9 @@ class CausalExecutionSimulator:
                                 )
                             else:
                                 tp_price = None
+
+                            initial_sl_price = sl_price
+                            initial_tp_price = tp_price
                         else:
                             pos_dir = 0
 
