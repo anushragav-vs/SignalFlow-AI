@@ -10,6 +10,7 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import logging
+import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
@@ -60,7 +61,9 @@ def _to_epoch(ts: str) -> int:
 def _dedupe_sorted_candles(candles: Sequence[ForexCandle]) -> List[ForexCandle]:
     by_ts: Dict[int, ForexCandle] = {}
     for c in candles:
-        if c.close <= 0:
+        if not getattr(c, "is_complete", True):
+            continue
+        if c.close is None or not math.isfinite(c.close) or c.close <= 0:
             continue
         by_ts[_to_epoch(c.timestamp)] = c
     return [by_ts[k] for k in sorted(by_ts.keys())]
@@ -145,6 +148,7 @@ def align_portfolio_candles(
         cleaned[sym] = filtered
 
     missing_syms = [s for s in ordered_syms if len(cleaned[s]) < 2]
+    eligible_syms = [s for s in ordered_syms if len(cleaned[s]) >= 2]
     if missing_syms:
         coverage_rows = [
             InstrumentCoverageRow(
@@ -159,8 +163,13 @@ def align_portfolio_candles(
             )
             for s in ordered_syms
         ]
+        elig_note = (
+            f" Eligible instruments with sufficient raw history ({len(eligible_syms)}): {', '.join(eligible_syms)}."
+            if len(eligible_syms) >= 2
+            else " Fewer than 2 selected instruments have historical candles available."
+        )
         warnings.append(
-            f"Insufficient historical candles for: {', '.join(missing_syms)}. Cannot align multi-asset series."
+            f"Insufficient historical candles for: {', '.join(missing_syms)}. Cannot align full multi-asset series.{elig_note}"
         )
         return AlignedPortfolioData(
             symbols=ordered_syms,

@@ -221,13 +221,15 @@ def compute_portfolio_risk_metrics(
             ann_vol = std_r * math.sqrt(annualization_factor)
             ann_vol_pct = round(ann_vol * 100.0, 2)
             sharpe = round(((mean_r - rf_per_bar) / std_r) * math.sqrt(annualization_factor), 3)
+        else:
+            ann_vol_pct = 0.0
         excess_r = net_returns - rf_per_bar
         downside = np.minimum(0.0, excess_r)
         down_dev = float(np.sqrt(np.mean(downside ** 2)))
         if down_dev > 1e-12:
             sortino = round(((mean_r - rf_per_bar) / down_dev) * math.sqrt(annualization_factor), 3)
 
-    max_dd_pct, max_dd_abs, _, _, _, _ = _compute_drawdown_stats(equities, timestamps)
+    max_dd_pct, max_dd_abs, _, ulcer, _, _ = _compute_drawdown_stats(equities, timestamps)
 
     calmar: Optional[float] = None
     if cagr_decimal is not None and max_dd_pct > 1e-6:
@@ -271,14 +273,14 @@ def compute_portfolio_risk_metrics(
         observations=n,
         span_days=round(span_days, 2),
         annualization_factor=round(annualization_factor, 2),
-        total_return_pct=round(total_ret_pct, 4),
+        total_return_pct=round(total_ret_pct, 4) if math.isfinite(total_ret_pct) else 0.0,
         cagr_pct=cagr_pct,
         annualized_volatility_pct=ann_vol_pct,
         sharpe_ratio=sharpe,
         sortino_ratio=sortino,
         max_drawdown_pct=round(max_dd_pct, 4),
         max_drawdown_abs=round(max_dd_abs, 2),
-        calmar_ratio=calmar,
+        ulcer_index=round(ulcer, 4),
         var_95_pct=var_95_pct,
         cvar_95_pct=cvar_95_pct,
         var_99_pct=var_99_pct,

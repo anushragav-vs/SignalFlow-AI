@@ -1604,6 +1604,7 @@ export interface PortfolioRiskMetrics {
   sortino_ratio?: number | null;
   max_drawdown_pct: number;
   max_drawdown_abs: number;
+  ulcer_index?: number;
   calmar_ratio?: number | null;
   var_95_pct?: number | null;
   cvar_95_pct?: number | null;

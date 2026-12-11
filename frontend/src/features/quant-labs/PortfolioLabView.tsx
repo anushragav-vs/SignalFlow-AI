@@ -39,6 +39,11 @@ import type {
   UniverseInstrument,
 } from '../../types';
 
+interface PortfolioFeedback {
+  kind: 'info' | 'success' | 'warning' | 'error';
+  message: string;
+}
+
 interface PortfolioLabViewProps {
   universeInstruments: UniverseInstrument[];
   savedConfigs: SavedPortfolioConfig[];
@@ -47,6 +52,8 @@ interface PortfolioLabViewProps {
   selectedRunId: string | null;
   isLoading: boolean;
   isRunning: boolean;
+  isSavingConfig?: boolean;
+  feedback?: PortfolioFeedback | null;
   actionNotice: string | null;
   onSelectRun: (runId: string) => void;
   onRefresh: () => void;
@@ -110,6 +117,8 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
   selectedRunId,
   isLoading,
   isRunning,
+  isSavingConfig = false,
+  feedback = null,
   actionNotice,
   onSelectRun,
   onRefresh,
@@ -139,6 +148,12 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
   const [corrShiftPct, setCorrShiftPct] = useState<number>(35);
   const [showBuilder, setShowBuilder] = useState<boolean>(true);
   const [hoveredCell, setHoveredCell] = useState<{ a: string; b: string; corr: number | null } | null>(null);
+  const [localFeedback, setLocalFeedback] = useState<PortfolioFeedback | null>(null);
+
+  const activeUniverseSet = useMemo(
+    () => new Set((universeInstruments || []).map((u) => u.symbol)),
+    [universeInstruments]
+  );
 
   const syncCustomWeightsForSymbols = (syms: string[], existing: Record<string, number>) => {
     const next: Record<string, number> = {};
@@ -156,6 +171,7 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
   };
 
   const toggleSymbol = (sym: string) => {
+    setLocalFeedback(null);
     setSelectedSymbols((prev) => {
       const exists = prev.includes(sym);
       const next = exists ? prev.filter((x) => x !== sym) : [...prev, sym];
@@ -164,7 +180,30 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
     });
   };
 
+  const applyPreset = (presetSymbols: string[], label: string) => {
+    const filtered = presetSymbols.filter((s) => activeUniverseSet.has(s));
+    if (filtered.length < 2) {
+      setLocalFeedback({
+        kind: 'warning',
+        message: `${label} requires dynamic universe instruments that are not currently active (${universeInstruments.length} loaded).`,
+      });
+      return;
+    }
+    setSelectedSymbols(filtered);
+    setCustomWeights((cw) => syncCustomWeightsForSymbols(filtered, cw));
+    if (filtered.length < presetSymbols.length) {
+      const skipped = presetSymbols.filter((s) => !activeUniverseSet.has(s));
+      setLocalFeedback({
+        kind: 'warning',
+        message: `${label} applied (${filtered.join(', ')}); skipped inactive symbol(s): ${skipped.join(', ')}.`,
+      });
+    } else {
+      setLocalFeedback(null);
+    }
+  };
+
   const normalizeCustom = () => {
+    setLocalFeedback(null);
     const syms = selectedSymbols;
     const rawTotal = syms.reduce((acc, s) => acc + Math.max(0, Number(customWeights[s] || 0)), 0);
     const out: Record<string, number> = {};
@@ -181,6 +220,57 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
     setCustomWeights(out);
   };
 
+  const validateInputs = (): string | null => {
+    const validSelected = selectedSymbols.filter((s) => activeUniverseSet.has(s));
+    if (selectedSymbols.length < 2) {
+      return 'Select at least 2 instruments before saving or running portfolio analysis.';
+    }
+    if (validSelected.length !== selectedSymbols.length) {
+      const stale = selectedSymbols.filter((s) => !activeUniverseSet.has(s));
+      return `Selection contains symbol(s) outside active universe: ${stale.join(', ')}.`;
+    }
+    if (!Number.isFinite(capital) || capital <= 0) {
+      return 'Initial capital must be greater than $0.';
+    }
+    if (!Number.isFinite(costBps) || costBps < 0 || costBps > 500) {
+      return 'Transaction cost must be between 0 and 500 bps.';
+    }
+    if (!Number.isFinite(minWeightPct) || !Number.isFinite(maxWeightPct) || minWeightPct < 0 || maxWeightPct > 100) {
+      return 'Weight bounds must be between 0% and 100%.';
+    }
+    if (minWeightPct > maxWeightPct) {
+      return `Min weight (${minWeightPct}%) cannot exceed max weight (${maxWeightPct}%).`;
+    }
+    if (minWeightPct * selectedSymbols.length > 100 + 0.01) {
+      return `Infeasible min weight: ${minWeightPct}% × ${selectedSymbols.length} instruments exceeds 100%.`;
+    }
+    if (maxWeightPct * selectedSymbols.length < 100 - 0.01) {
+      return `Infeasible max weight: ${maxWeightPct}% × ${selectedSymbols.length} instruments is below 100%.`;
+    }
+    if (!Number.isFinite(uniformShockPct) || uniformShockPct <= -95 || uniformShockPct >= 95) {
+      return 'Price shock must be strictly between -95% and +95%.';
+    }
+    if (!Number.isFinite(volMultiplier) || volMultiplier < 1.0 || volMultiplier > 10.0) {
+      return 'Volatility shock multiplier must be between 1.0x and 10.0x.';
+    }
+    if (!Number.isFinite(corrShiftPct) || corrShiftPct < 0 || corrShiftPct > 100) {
+      return 'Correlation shift must be between 0% and 100%.';
+    }
+    if (method === 'custom') {
+      const sumPct = selectedSymbols.reduce((acc, s) => acc + Number(customWeights[s] || 0) * 100, 0);
+      if (Math.abs(sumPct - 100) > 1.5) {
+        return `Custom weights sum to ${sumPct.toFixed(1)}% (must be 100% ± 1.5%). Click "Normalize to 100%".`;
+      }
+      for (const s of selectedSymbols) {
+        const wPct = Number(customWeights[s] || 0) * 100;
+        if (!Number.isFinite(wPct) || wPct < minWeightPct - 0.1 || wPct > maxWeightPct + 0.1) {
+          return `Custom weight for ${s} (${wPct.toFixed(1)}%) violates [${minWeightPct}%, ${maxWeightPct}%] bounds.`;
+        }
+      }
+    }
+    return null;
+  };
+
   const buildPayload = (): PortfolioConfigRequest => {
     const normMap = method === 'custom' ? syncCustomWeightsForSymbols(selectedSymbols, customWeights) : null;
     return {
@@ -189,12 +279,12 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
       timeframe,
       weights: normMap,
       optimization_method: method,
-      initial_capital: Math.max(100, Number(capital) || 100000),
+      initial_capital: Number(capital),
       rebalance_frequency: rebalance,
-      transaction_cost_bps: Math.max(0, Number(costBps) || 0),
+      transaction_cost_bps: Number(costBps),
       constraints: {
-        min_weight: Math.max(0, Math.min(0.5, Number(minWeightPct) / 100)),
-        max_weight: Math.max(0.05, Math.min(1.0, Number(maxWeightPct) / 100)),
+        min_weight: Number(minWeightPct) / 100,
+        max_weight: Number(maxWeightPct) / 100,
         risk_free_rate_annual: 0.02,
         covariance_shrinkage: true,
       },
@@ -206,27 +296,58 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
         shock_name: 'Configured Portfolio Shock',
         return_shocks: {},
         uniform_shock_pct: Number(uniformShockPct) / 100,
-        volatility_multiplier: Math.max(1.0, Number(volMultiplier) || 2.0),
-        correlation_shift: Math.max(0, Math.min(1.0, Number(corrShiftPct) / 100)),
+        volatility_multiplier: Number(volMultiplier),
+        correlation_shift: Number(corrShiftPct) / 100,
       },
       refresh_market_data: false,
       save_config: true,
     };
   };
 
+  const handleSaveClick = () => {
+    const err = validateInputs();
+    if (err) {
+      setLocalFeedback({ kind: 'error', message: err });
+      return;
+    }
+    setLocalFeedback(null);
+    onSaveConfig(buildPayload());
+  };
+
+  const handleAnalyzeClick = () => {
+    const err = validateInputs();
+    if (err) {
+      setLocalFeedback({ kind: 'error', message: err });
+      return;
+    }
+    setLocalFeedback(null);
+    onAnalyze(buildPayload());
+  };
+
   const applySavedConfig = (cfgRecord: SavedPortfolioConfig) => {
     const c = cfgRecord.config;
+    const rawSyms = Array.isArray(c?.symbols) ? c.symbols : cfgRecord.symbols || [];
+    const activeSyms = rawSyms.filter((s) => activeUniverseSet.has(s));
+    const inactiveSyms = rawSyms.filter((s) => !activeUniverseSet.has(s));
     setName(cfgRecord.name);
-    setSelectedSymbols(c.symbols);
-    setTimeframe(c.timeframe);
-    setMethod(c.optimization_method);
-    setRebalance(c.rebalance_frequency);
-    setCapital(c.initial_capital);
-    setCostBps(c.transaction_cost_bps);
-    setMinWeightPct(Number(((c.constraints?.min_weight ?? 0) * 100).toFixed(1)));
-    setMaxWeightPct(Number(((c.constraints?.max_weight ?? 1) * 100).toFixed(1)));
-    setBenchmarkSym(c.benchmark_symbol || '');
-    setCustomWeights(cfgRecord.weights || {});
+    setSelectedSymbols(activeSyms.length > 0 ? activeSyms : rawSyms);
+    setTimeframe(c?.timeframe || cfgRecord.timeframe || '1h');
+    setMethod(c?.optimization_method || cfgRecord.optimization_method || 'equal_weight');
+    setRebalance(c?.rebalance_frequency || 'weekly');
+    setCapital(c?.initial_capital ?? 100000);
+    setCostBps(c?.transaction_cost_bps ?? 5);
+    setMinWeightPct(Number((((c?.constraints?.min_weight ?? 0) * 100)).toFixed(1)));
+    setMaxWeightPct(Number((((c?.constraints?.max_weight ?? 1) * 100)).toFixed(1)));
+    setBenchmarkSym(c?.benchmark_symbol || '');
+    setCustomWeights(syncCustomWeightsForSymbols(activeSyms.length > 0 ? activeSyms : rawSyms, cfgRecord.weights || {}));
+    if (inactiveSyms.length > 0) {
+      setLocalFeedback({
+        kind: 'warning',
+        message: `Loaded "${cfgRecord.name}", but symbol(s) ${inactiveSyms.join(', ')} are not in the currently active universe.`,
+      });
+    } else {
+      setLocalFeedback(null);
+    }
   };
 
   const customWeightSumPct = useMemo(
@@ -304,12 +425,12 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
               <span>{showBuilder ? 'Hide Builder' : 'Configure Portfolio'}</span>
             </button>
             <button
-              onClick={() => onSaveConfig(buildPayload())}
-              disabled={selectedSymbols.length < 2}
+              onClick={handleSaveClick}
+              disabled={isSavingConfig || isRunning || selectedSymbols.length < 2}
               className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Save Config</span>
+              <span>{isSavingConfig ? 'Saving...' : 'Save Config'}</span>
             </button>
             <button
               onClick={onRefresh}
@@ -320,7 +441,7 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
               <span>Reload</span>
             </button>
             <button
-              onClick={() => onAnalyze(buildPayload())}
+              onClick={handleAnalyzeClick}
               disabled={isRunning || selectedSymbols.length < 2}
               className="px-4 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50"
             >
@@ -330,11 +451,30 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
           </div>
         </div>
 
-        {actionNotice && (
-          <div className="mt-3 px-3 py-2 rounded-lg bg-cyan-950/40 border border-cyan-700/40 text-xs text-cyan-200">
-            {actionNotice}
-          </div>
-        )}
+        {(() => {
+          const activeBanner: PortfolioFeedback | null =
+            localFeedback || feedback || (actionNotice ? { kind: 'info', message: actionNotice } : null);
+          if (!activeBanner) return null;
+          const styleMap: Record<PortfolioFeedback['kind'], string> = {
+            error: 'bg-rose-950/50 border-rose-700/60 text-rose-200',
+            warning: 'bg-amber-950/45 border-amber-700/50 text-amber-200',
+            success: 'bg-emerald-950/45 border-emerald-700/50 text-emerald-200',
+            info: 'bg-cyan-950/40 border-cyan-700/40 text-cyan-200',
+          };
+          return (
+            <div
+              role={activeBanner.kind === 'error' ? 'alert' : 'status'}
+              className={`mt-3 px-3 py-2 rounded-lg border text-xs flex items-center gap-2 ${styleMap[activeBanner.kind]}`}
+            >
+              {activeBanner.kind === 'error' || activeBanner.kind === 'warning' ? (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
+              <span>{activeBanner.message}</span>
+            </div>
+          );
+        })()}
 
         {/* Interactive Builder */}
         {showBuilder && (
@@ -498,33 +638,21 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
                 <div className="flex gap-2 text-[10px] font-mono">
                   <button
                     type="button"
-                    onClick={() => {
-                      const preset = ['EURUSD', 'GBPUSD', 'XAUUSD', 'AAPL'];
-                      setSelectedSymbols(preset);
-                      setCustomWeights(syncCustomWeightsForSymbols(preset, customWeights));
-                    }}
+                    onClick={() => applyPreset(['EURUSD', 'GBPUSD', 'XAUUSD', 'AAPL'], 'Multi-Asset Preset')}
                     className="text-cyan-400 hover:text-cyan-300 cursor-pointer"
                   >
                     Multi-Asset Preset
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const preset = ['EURUSD', 'GBPUSD', 'XAUUSD', 'XAGUSD'];
-                      setSelectedSymbols(preset);
-                      setCustomWeights(syncCustomWeightsForSymbols(preset, customWeights));
-                    }}
+                    onClick={() => applyPreset(['EURUSD', 'GBPUSD', 'XAUUSD', 'XAGUSD'], 'FX & Metals')}
                     className="text-emerald-400 hover:text-emerald-300 cursor-pointer"
                   >
                     FX & Metals
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const preset = ['AAPL', 'MSFT', 'NVDA', 'GOOGL', 'META'];
-                      setSelectedSymbols(preset);
-                      setCustomWeights(syncCustomWeightsForSymbols(preset, customWeights));
-                    }}
+                    onClick={() => applyPreset(['AAPL', 'MSFT', 'NVDA', 'GOOGL', 'META'], 'Tech Mega-Caps')}
                     className="text-indigo-400 hover:text-indigo-300 cursor-pointer"
                   >
                     Tech Mega-Caps
@@ -687,7 +815,13 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
 
         {/* Right Analytics Workspace */}
         <div className="xl:col-span-9 space-y-5">
-          {!activeReport ? (
+          {isLoading && !activeReport ? (
+            <div className="bg-[#090f1d] border border-[#16233b] rounded-xl p-10 text-center space-y-2 animate-pulse">
+              <RefreshCw className="w-7 h-7 text-cyan-400 mx-auto animate-spin" />
+              <div className="text-sm font-semibold text-white">Loading Portfolio Configurations & Analysis Runs...</div>
+              <p className="text-xs text-slate-400">Syncing persisted configurations and research outputs from backend.</p>
+            </div>
+          ) : !activeReport ? (
             <div className="bg-[#090f1d] border border-[#16233b] rounded-xl p-10 text-center space-y-2">
               <PieIcon className="w-8 h-8 text-cyan-400 mx-auto opacity-80" />
               <div className="text-sm font-semibold text-white">Ready for Multi-Asset Portfolio Evaluation</div>
@@ -715,10 +849,10 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
                       </span>
                     </div>
                     <div className="text-[11px] font-mono text-slate-400 mt-1">
-                      Alignment: {activeReport.data_coverage.alignment_method} • Obs:{' '}
-                      {activeReport.data_coverage.common_observations} • Span:{' '}
-                      {activeReport.data_coverage.span_days.toFixed(1)}d • Ann. Factor:{' '}
-                      {activeReport.data_coverage.annualization_factor}
+                      Alignment: {activeReport.data_coverage?.alignment_method || 'N/A'} • Obs:{' '}
+                      {activeReport.data_coverage?.common_observations ?? 0} • Span:{' '}
+                      {(activeReport.data_coverage?.span_days ?? 0).toFixed(1)}d • Ann. Factor:{' '}
+                      {activeReport.data_coverage?.annualization_factor ?? 252}
                     </div>
                   </div>
 
@@ -760,9 +894,9 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
                   </div>
                 )}
 
-                {activeReport.warnings.length > 0 && (
+                {(activeReport.warnings || []).length > 0 && (
                   <div className="mt-3 p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
-                    {activeReport.warnings.map((w, idx) => (
+                    {(activeReport.warnings || []).map((w, idx) => (
                       <div key={idx} className="text-[11px] text-amber-300/90 flex items-start gap-1.5">
                         <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                         <span>{w}</span>
@@ -800,10 +934,10 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
                         <div className="bg-[#090f1d] border border-[#16233b] rounded-xl p-3.5">
                           <div className="text-[10px] font-mono uppercase text-slate-400">Max DD / Calmar</div>
                           <div className="text-lg font-bold font-mono text-rose-400 mt-1">
-                            -{m.max_drawdown_pct.toFixed(2)}%
+                            -{(m.max_drawdown_pct ?? 0).toFixed(2)}%
                           </div>
                           <div className="text-[11px] font-mono text-slate-400">
-                            Calmar {fmtNum(m.calmar_ratio)} • CAGR {fmtPct(m.cagr_pct, 2)}
+                            Calmar {fmtNum(m.calmar_ratio)} • UI {fmtNum(m.ulcer_index)} • CAGR {fmtPct(m.cagr_pct, 2)}
                           </div>
                         </div>
 
@@ -1372,7 +1506,7 @@ export const PortfolioLabView: React.FC<PortfolioLabViewProps> = ({
                       {/* Limitations & Methodology */}
                       <div className="bg-[#090f1d] border border-[#16233b] rounded-xl p-4 text-[11px] text-slate-400 space-y-1.5">
                         <div className="text-xs font-semibold text-slate-200">Research Disclosures & Bias Controls</div>
-                        {activeReport.limitations.map((lim, i) => (
+                        {(activeReport.limitations || []).map((lim, i) => (
                           <div key={i}>• {lim}</div>
                         ))}
                       </div>

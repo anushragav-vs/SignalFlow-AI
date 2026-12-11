@@ -42,7 +42,31 @@ import type {
 
 const API_BASE = '/api';
 
+export class ApiError extends Error {
+  status: number;
+  url: string;
+  method: string;
+  detail: string;
+
+  constructor(status: number, method: string, url: string, detail: string) {
+    const cleanDetail = detail.trim();
+    const isGenericNotFound = status === 404 && (!cleanDetail || cleanDetail.toLowerCase() === 'not found');
+    const formatted = isGenericNotFound
+      ? `HTTP 404 Not Found (${method} ${url}) — endpoint or resource unavailable`
+      : cleanDetail
+      ? `${cleanDetail} (HTTP ${status} ${method} ${url})`
+      : `HTTP ${status} (${method} ${url})`;
+    super(formatted);
+    this.name = 'ApiError';
+    this.status = status;
+    this.url = url;
+    this.method = method;
+    this.detail = cleanDetail || `HTTP ${status}`;
+  }
+}
+
 async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const method = (options?.method || 'GET').toUpperCase();
   const res = await fetch(url, {
     ...options,
     headers: {
@@ -52,14 +76,18 @@ async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
   });
 
   if (!res.ok) {
-    let errorDetail = `HTTP ${res.status}: ${res.statusText}`;
+    let detail = res.statusText || '';
     try {
       const errJson = await res.json();
-      if (errJson.detail) errorDetail = errJson.detail;
+      if (typeof errJson?.detail === 'string') {
+        detail = errJson.detail;
+      } else if (Array.isArray(errJson?.detail) && errJson.detail.length > 0) {
+        detail = errJson.detail.map((d: any) => d?.msg || JSON.stringify(d)).join('; ');
+      }
     } catch {
-      // ignore
+      // ignore non-JSON error body
     }
-    throw new Error(errorDetail);
+    throw new ApiError(res.status, method, url, detail);
   }
 
   return res.json();

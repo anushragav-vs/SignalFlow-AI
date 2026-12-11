@@ -6,6 +6,7 @@ runs (`portfolio_runs`) inside dedicated tables isolated from live signal & pred
 
 from contextlib import contextmanager
 import json
+import logging
 import sqlite3
 from typing import Iterator, List, Optional
 
@@ -15,6 +16,8 @@ from src.portfolio.models import (
     PortfolioRunListItem,
     SavedPortfolioConfig,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class PortfolioRepository:
@@ -116,24 +119,31 @@ class PortfolioRepository:
             )
 
     def get_config(self, portfolio_id: str) -> Optional[SavedPortfolioConfig]:
+        pid = (portfolio_id or "").strip()
+        if not pid:
+            return None
         with self._get_conn() as conn:
             row = conn.execute(
                 "SELECT * FROM portfolio_configs WHERE portfolio_id = ?",
-                (portfolio_id,),
+                (pid,),
             ).fetchone()
         if not row:
             return None
-        return SavedPortfolioConfig(
-            portfolio_id=row["portfolio_id"],
-            name=row["name"],
-            symbols=json.loads(row["symbols_json"]),
-            timeframe=row["timeframe"],
-            optimization_method=row["optimization_method"],
-            weights=json.loads(row["weights_json"]),
-            config=json.loads(row["config_json"]),
-            created_at=row["created_at"],
-            updated_at=row["updated_at"],
-        )
+        try:
+            return SavedPortfolioConfig(
+                portfolio_id=row["portfolio_id"],
+                name=row["name"],
+                symbols=json.loads(row["symbols_json"]),
+                timeframe=row["timeframe"],
+                optimization_method=row["optimization_method"],
+                weights=json.loads(row["weights_json"]),
+                config=json.loads(row["config_json"]),
+                created_at=row["created_at"],
+                updated_at=row["updated_at"],
+            )
+        except Exception as exc:
+            logger.warning(f"Skipping corrupted saved portfolio config '{pid}': {exc}")
+            return None
 
     def list_configs(self, limit: int = 50) -> List[SavedPortfolioConfig]:
         with self._get_conn() as conn:
@@ -141,20 +151,25 @@ class PortfolioRepository:
                 "SELECT * FROM portfolio_configs ORDER BY updated_at DESC LIMIT ?",
                 (limit,),
             ).fetchall()
-        return [
-            SavedPortfolioConfig(
-                portfolio_id=r["portfolio_id"],
-                name=r["name"],
-                symbols=json.loads(r["symbols_json"]),
-                timeframe=r["timeframe"],
-                optimization_method=r["optimization_method"],
-                weights=json.loads(r["weights_json"]),
-                config=json.loads(r["config_json"]),
-                created_at=r["created_at"],
-                updated_at=r["updated_at"],
-            )
-            for r in rows
-        ]
+        results: List[SavedPortfolioConfig] = []
+        for r in rows:
+            try:
+                results.append(
+                    SavedPortfolioConfig(
+                        portfolio_id=r["portfolio_id"],
+                        name=r["name"],
+                        symbols=json.loads(r["symbols_json"]),
+                        timeframe=r["timeframe"],
+                        optimization_method=r["optimization_method"],
+                        weights=json.loads(r["weights_json"]),
+                        config=json.loads(r["config_json"]),
+                        created_at=r["created_at"],
+                        updated_at=r["updated_at"],
+                    )
+                )
+            except Exception as exc:
+                logger.warning(f"Skipping invalid saved portfolio config '{r['portfolio_id']}': {exc}")
+        return results
 
     def delete_config(self, portfolio_id: str) -> bool:
         with self._get_conn() as conn:
@@ -202,14 +217,21 @@ class PortfolioRepository:
             )
 
     def get_run(self, run_id: str) -> Optional[PortfolioAnalysisReport]:
+        rid = (run_id or "").strip()
+        if not rid:
+            return None
         with self._get_conn() as conn:
             row = conn.execute(
                 "SELECT report_json FROM portfolio_runs WHERE run_id = ?",
-                (run_id,),
+                (rid,),
             ).fetchone()
         if not row:
             return None
-        return PortfolioAnalysisReport.model_validate_json(row["report_json"])
+        try:
+            return PortfolioAnalysisReport.model_validate_json(row["report_json"])
+        except Exception as exc:
+            logger.warning(f"Failed to parse stored portfolio run '{rid}': {exc}")
+            return None
 
     def list_runs(self, limit: int = 30) -> List[PortfolioRunListItem]:
         with self._get_conn() as conn:
@@ -224,21 +246,26 @@ class PortfolioRepository:
                 """,
                 (limit,),
             ).fetchall()
-        return [
-            PortfolioRunListItem(
-                run_id=r["run_id"],
-                portfolio_id=r["portfolio_id"],
-                name=r["name"],
-                status=r["status"],
-                symbols=json.loads(r["symbols_json"]),
-                timeframe=r["timeframe"],
-                optimization_method=r["optimization_method"],
-                created_at=r["created_at"],
-                completed_at=r["completed_at"],
-                total_return_pct=r["total_return_pct"],
-                sharpe_ratio=r["sharpe_ratio"],
-                max_drawdown_pct=r["max_drawdown_pct"],
-                error_message=r["error_message"],
-            )
-            for r in rows
-        ]
+        out: List[PortfolioRunListItem] = []
+        for r in rows:
+            try:
+                out.append(
+                    PortfolioRunListItem(
+                        run_id=r["run_id"],
+                        portfolio_id=r["portfolio_id"],
+                        name=r["name"],
+                        status=r["status"],
+                        symbols=json.loads(r["symbols_json"]),
+                        timeframe=r["timeframe"],
+                        optimization_method=r["optimization_method"],
+                        created_at=r["created_at"],
+                        completed_at=r["completed_at"],
+                        total_return_pct=r["total_return_pct"],
+                        sharpe_ratio=r["sharpe_ratio"],
+                        max_drawdown_pct=r["max_drawdown_pct"],
+                        error_message=r["error_message"],
+                    )
+                )
+            except Exception as exc:
+                logger.warning(f"Skipping corrupted portfolio run summary '{r['run_id']}': {exc}")
+        return out
