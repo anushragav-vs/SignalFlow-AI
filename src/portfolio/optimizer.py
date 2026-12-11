@@ -7,7 +7,7 @@ estimated exclusively from chronological training slices to eliminate look-ahead
 """
 
 import math
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from scipy.optimize import minimize
 from sklearn.covariance import LedoitWolf
