@@ -1683,6 +1683,98 @@ def get_backtest_detail(run_id: str = Path(...)) -> Dict[str, Any]:
     return res.model_dump()
 
 
+class ExplainBacktestRequest(BaseModel):
+    force_refresh: bool = False
+
+
+@app.get("/api/backtests/{run_id}/diagnostics")
+def get_backtest_diagnostics(run_id: str = Path(...)) -> Dict[str, Any]:
+    """Returns full strategy performance diagnosis, attribution, weaknesses, and improvement hypotheses."""
+    diag = backtest_service.get_diagnostics(run_id)
+    if diag is None:
+        raise HTTPException(status_code=404, detail=f"Backtest run '{run_id}' not found.")
+    return diag.model_dump()
+
+
+@app.get("/api/backtests/{run_id}/attribution")
+def get_backtest_attribution(run_id: str = Path(...)) -> Dict[str, Any]:
+    """Returns exact PnL decomposition, cost breakdown, and ranked performance drivers."""
+    attr = backtest_service.get_attribution(run_id)
+    if attr is None:
+        raise HTTPException(status_code=404, detail=f"Backtest run '{run_id}' not found.")
+    return attr.model_dump()
+
+
+@app.get("/api/backtests/{run_id}/trades")
+def get_backtest_trades(
+    run_id: str = Path(...),
+    outcome: Optional[str] = None,
+    direction: Optional[str] = None,
+    regime: Optional[str] = None,
+    exit_reason: Optional[str] = None,
+    instrument: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    sort_by: str = Query(default="entry_time"),
+    sort_order: str = Query(default="asc"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+) -> Dict[str, Any]:
+    """Returns paginated, filterable, sortable trade explorer records with explainability summaries."""
+    valid_sorts = {"entry_time", "net_pnl", "return_pct", "mae", "mfe", "holding_bars"}
+    if sort_by not in valid_sorts:
+        raise HTTPException(status_code=400, detail=f"Invalid sort_by '{sort_by}'. Must be one of {sorted(valid_sorts)}.")
+    if sort_order.lower() not in {"asc", "desc"}:
+        raise HTTPException(status_code=400, detail="sort_order must be 'asc' or 'desc'.")
+    res = backtest_service.list_trades(
+        run_id=run_id,
+        outcome=outcome,
+        direction=direction,
+        regime=regime,
+        exit_reason=exit_reason,
+        instrument=instrument,
+        start_date=start_date,
+        end_date=end_date,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        page=page,
+        page_size=page_size,
+    )
+    if res is None:
+        raise HTTPException(status_code=404, detail=f"Backtest run '{run_id}' not found.")
+    return res.model_dump()
+
+
+@app.get("/api/backtests/{run_id}/trades/{trade_id}")
+def get_backtest_trade_detail(
+    run_id: str = Path(...),
+    trade_id: int = Path(..., ge=1),
+) -> Dict[str, Any]:
+    """Returns complete individual trade attribution, causal entry evidence, excursions, and OHLC price path."""
+    detail = backtest_service.get_trade_detail(run_id, trade_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail=f"Trade #{trade_id} in backtest run '{run_id}' not found.")
+    return detail.model_dump()
+
+
+@app.post("/api/backtests/{run_id}/explain")
+def post_explain_backtest(
+    run_id: str = Path(...),
+    req: ExplainBacktestRequest = ExplainBacktestRequest(),
+) -> Dict[str, Any]:
+    """Computes or refreshes reproducible trade and strategy explainability for any saved backtest run."""
+    bundle = backtest_service.explain_run(run_id, force_refresh=req.force_refresh)
+    if bundle is None:
+        raise HTTPException(status_code=404, detail=f"Backtest run '{run_id}' not found.")
+    diag, exps = bundle
+    return {
+        "run_id": run_id,
+        "status": "completed",
+        "trade_count": len(exps),
+        "diagnosis": diag.model_dump(),
+    }
+
+
 # -----------------------------------------------------------------------------
 # Portfolio Construction & Risk Analytics Endpoints
 # -----------------------------------------------------------------------------
