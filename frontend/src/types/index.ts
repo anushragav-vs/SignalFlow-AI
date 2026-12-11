@@ -1536,6 +1536,392 @@ export interface BacktestRunDetail {
   limitations: string[];
 }
 
+export type ExplainabilityConclusionTier =
+  | 'insufficient_sample_size'
+  | 'statistically_supported'
+  | 'exploratory_unadjusted_only'
+  | 'not_significant';
+
+export type TradeExitCategory =
+  | 'stop_loss'
+  | 'take_profit'
+  | 'trailing_stop'
+  | 'strategy_reversal'
+  | 'end_of_test'
+  | 'time_based_exit'
+  | 'risk_circuit_breaker'
+  | 'other';
+
+export interface TradePricePathPoint {
+  timestamp: string;
+  bar_index: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  is_entry_bar: boolean;
+  is_exit_bar: boolean;
+}
+
+export interface TradeAttribution {
+  run_id: string;
+  trade_id: number;
+  symbol: string;
+  strategy_type: string;
+  timeframe: string;
+  direction: 'LONG' | 'SHORT';
+  gross_pnl: number;
+  spread_cost: number;
+  slippage_cost: number;
+  commission_cost: number;
+  swap_cost: number;
+  other_costs: number;
+  total_cost: number;
+  net_pnl: number;
+  return_pct: number;
+  gross_return_pct?: number | null;
+  cost_pct_of_gross_abs?: number | null;
+  cost_pct_of_notional: number;
+  flipped_positive_to_negative_by_costs: boolean;
+  reconciliation_diff: number;
+  reconciled_exactly: boolean;
+}
+
+export interface TradeEntryEvidence {
+  signal_timestamp: string;
+  entry_timestamp: string;
+  entry_regime: string;
+  entry_reason: string;
+  evidence_available: boolean;
+  evidence_source: string;
+  trend_direction?: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | null;
+  entry_aligned_with_trend?: boolean | null;
+  ma_alignment?: 'BULLISH_STACK' | 'BEARISH_STACK' | 'MIXED' | null;
+  adx?: number | null;
+  atr?: number | null;
+  atr_norm?: number | null;
+  rsi_14?: number | null;
+  bb_zscore?: number | null;
+  ma_slope_norm?: number | null;
+  efficiency_ratio?: number | null;
+  volatility_percentile?: number | null;
+  ema_fast?: number | null;
+  ema_slow?: number | null;
+  prior_high?: number | null;
+  prior_low?: number | null;
+  entry_price: number;
+  entry_fill_price: number;
+  initial_stop_loss?: number | null;
+  initial_take_profit?: number | null;
+  trailing_stop_distance?: number | null;
+  allocated_capital?: number | null;
+  initial_capital?: number | null;
+}
+
+export interface TradeMovementMetrics {
+  path_available: boolean;
+  bars_observed: number;
+  expected_bars: number;
+  missing_candle_bars: number;
+  incomplete_candle_bars: number;
+  mfe_price?: number | null;
+  mae_price?: number | null;
+  mfe_abs?: number | null;
+  mae_abs?: number | null;
+  mfe_pct?: number | null;
+  mae_pct?: number | null;
+  mfe_timestamp?: string | null;
+  mae_timestamp?: string | null;
+  bars_to_mfe?: number | null;
+  bars_to_mae?: number | null;
+  minutes_to_mfe?: number | null;
+  minutes_to_mae?: number | null;
+  realized_vs_mfe_ratio?: number | null;
+  profit_giveback_pct?: number | null;
+  adverse_vs_initial_stop_ratio?: number | null;
+  recovered_after_adverse_move: boolean;
+  intrabar_sequence_ambiguous: boolean;
+  ambiguity_note?: string | null;
+}
+
+export interface TradeExitAnalysis {
+  exit_timestamp: string;
+  exit_regime: string;
+  exit_price: number;
+  exit_fill_price: number;
+  raw_exit_reason: string;
+  exit_category: TradeExitCategory;
+  trailing_stop_activated: boolean;
+  exit_consistent_with_rules?: boolean | null;
+  initial_stop_loss?: number | null;
+  initial_take_profit?: number | null;
+  distance_from_initial_sl_pct?: number | null;
+  distance_from_initial_tp_pct?: number | null;
+  summary_note: string;
+}
+
+export interface TradeExplanation {
+  run_id: string;
+  trade_id: number;
+  symbol: string;
+  asset_class: string;
+  strategy_type: string;
+  strategy_version: string;
+  timeframe: string;
+  dataset_note: string;
+  direction: 'LONG' | 'SHORT';
+  outcome: 'WIN' | 'LOSS' | 'BREAKEVEN';
+  holding_bars: number;
+  holding_minutes: number;
+  explainability_status: 'complete' | 'partial' | 'insufficient_data';
+  headline_summary: string;
+  evidence_tags: string[];
+  explanation_bullets: string[];
+  valid_strategy_loss_distinction?: string | null;
+  attribution: TradeAttribution;
+  entry_evidence: TradeEntryEvidence;
+  movement: TradeMovementMetrics;
+  exit_analysis: TradeExitAnalysis;
+  price_path: TradePricePathPoint[];
+}
+
+export interface TradeExplorerItem {
+  run_id: string;
+  trade_id: number;
+  symbol: string;
+  direction: 'LONG' | 'SHORT';
+  outcome: 'WIN' | 'LOSS' | 'BREAKEVEN';
+  entry_timestamp: string;
+  exit_timestamp: string;
+  entry_price: number;
+  exit_price: number;
+  entry_fill_price: number;
+  exit_fill_price: number;
+  holding_bars: number;
+  holding_minutes: number;
+  gross_pnl: number;
+  total_cost: number;
+  net_pnl: number;
+  return_pct: number;
+  entry_regime: string;
+  exit_regime: string;
+  exit_reason: string;
+  exit_category: TradeExitCategory;
+  mfe_pct?: number | null;
+  mae_pct?: number | null;
+  explainability_status: 'complete' | 'partial' | 'insufficient_data';
+  headline_summary: string;
+  evidence_tags: string[];
+}
+
+export interface TradeExplorerResponse {
+  run_id: string;
+  symbol: string;
+  strategy_type: string;
+  timeframe: string;
+  total_trades: number;
+  filtered_trades: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  trades: TradeExplorerItem[];
+}
+
+export interface PnLAttributionSummary {
+  gross_profit_all_trades: number;
+  gross_loss_all_trades: number;
+  gross_profit_winning_trades: number;
+  gross_loss_losing_trades: number;
+  gross_total_pnl: number;
+  total_spread_cost: number;
+  total_slippage_cost: number;
+  total_commission_cost: number;
+  total_swap_cost: number;
+  total_other_costs: number;
+  total_costs: number;
+  sum_trade_net_pnl: number;
+  reported_net_profit: number;
+  reconciliation_residual: number;
+  reconciled_exactly: boolean;
+  cost_drag_pct_of_capital: number;
+  cost_share_of_abs_gross_pct?: number | null;
+  gross_positive_net_negative_count: number;
+  cumulative_trade_contributions: Array<{
+    trade_id: number;
+    exit_timestamp: string;
+    net_pnl: number;
+    gross_pnl: number;
+    total_cost: number;
+    cumulative_net_pnl: number;
+    cumulative_gross_pnl: number;
+    cumulative_cost: number;
+    outcome: string;
+  }>;
+}
+
+export interface WinLossComparison {
+  total_trades: number;
+  winning_trades: number;
+  losing_trades: number;
+  breakeven_trades: number;
+  win_rate_pct?: number | null;
+  avg_win_pnl?: number | null;
+  avg_loss_pnl?: number | null;
+  median_win_pnl?: number | null;
+  median_loss_pnl?: number | null;
+  largest_win_pnl?: number | null;
+  largest_loss_pnl?: number | null;
+  avg_win_loss_ratio?: number | null;
+  expectancy_per_trade?: number | null;
+  profit_factor?: number | null;
+  max_consecutive_wins: number;
+  max_consecutive_losses: number;
+  primary_loss_drivers: string[];
+  winning_avg_holding_bars?: number | null;
+  losing_avg_holding_bars?: number | null;
+  winning_avg_atr_norm?: number | null;
+  losing_avg_atr_norm?: number | null;
+  winning_avg_adx?: number | null;
+  losing_avg_adx?: number | null;
+  winning_avg_mfe_pct?: number | null;
+  losing_avg_mfe_pct?: number | null;
+  winning_avg_mae_pct?: number | null;
+  losing_avg_mae_pct?: number | null;
+  winning_avg_cost?: number | null;
+  losing_avg_cost?: number | null;
+  winning_dominant_regime?: string | null;
+  losing_dominant_regime?: string | null;
+  winning_dominant_direction?: string | null;
+  losing_dominant_direction?: string | null;
+}
+
+export interface SegmentAttributionRow {
+  segment_key: string;
+  segment_label: string;
+  trade_count: number;
+  win_count: number;
+  loss_count: number;
+  breakeven_count: number;
+  win_rate_pct?: number | null;
+  gross_pnl: number;
+  total_cost: number;
+  net_pnl: number;
+  avg_net_pnl?: number | null;
+  median_net_pnl?: number | null;
+  profit_factor?: number | null;
+  avg_holding_bars?: number | null;
+  max_drawdown_abs: number;
+  ci_95_lower?: number | null;
+  ci_95_upper?: number | null;
+  raw_p_value?: number | null;
+  holm_adjusted_p_value?: number | null;
+  sample_sufficient: boolean;
+  conclusion_tier: ExplainabilityConclusionTier;
+  note?: string | null;
+}
+
+export interface PerformanceDriver {
+  rank: number;
+  driver_id: string;
+  title: string;
+  impact_usd: number;
+  impact_share_pct?: number | null;
+  impact_direction: 'positive' | 'negative' | 'neutral';
+  supporting_trade_count: number;
+  evidence_strength: ExplainabilityConclusionTier;
+  description: string;
+}
+
+export interface EntryExitQualitySummary {
+  sl_exit_count: number;
+  tp_exit_count: number;
+  trailing_stop_exit_count: number;
+  reversal_exit_count: number;
+  eod_exit_count: number;
+  circuit_breaker_exit_count: number;
+  other_exit_count: number;
+  winning_median_mfe_capture_pct?: number | null;
+  losing_median_mae_to_sl_ratio?: number | null;
+  winning_avg_mfe_pct?: number | null;
+  losing_avg_mae_pct?: number | null;
+  trend_aligned_win_rate_pct?: number | null;
+  counter_trend_win_rate_pct?: number | null;
+  profit_giveback_trades_count: number;
+  quality_observations: string[];
+}
+
+export interface StrategyWeakness {
+  diagnostic_id: string;
+  name: string;
+  severity: 'high' | 'medium' | 'low' | 'info';
+  supporting_trade_count: number;
+  total_trade_count: number;
+  measured_result: string;
+  comparison_baseline: string;
+  explanation: string;
+  evidence_quality: string;
+  sample_sufficient: boolean;
+  holm_adjusted_p_value?: number | null;
+  conclusion_tier: ExplainabilityConclusionTier;
+}
+
+export interface ImprovementHypothesis {
+  hypothesis_id: string;
+  weakness_id: string;
+  identified_problem: string;
+  supporting_evidence: string;
+  proposed_experiment: string;
+  metric_to_monitor: string;
+  potential_trade_off: string;
+  sample_size: number;
+  research_disclaimer: string;
+}
+
+export interface StrategyDiagnosis {
+  run_id: string;
+  symbol: string;
+  asset_class: string;
+  strategy_type: string;
+  strategy_version: string;
+  timeframe: string;
+  generated_at: string;
+  data_coverage: Record<string, any>;
+  health_status: 'Profitable' | 'Unprofitable' | 'Breakeven' | 'Insufficient Evidence';
+  headline: string;
+  pnl_attribution: PnLAttributionSummary;
+  win_loss_comparison: WinLossComparison;
+  main_drivers: PerformanceDriver[];
+  regime_performance: SegmentAttributionRow[];
+  directional_performance: SegmentAttributionRow[];
+  exit_reason_performance: SegmentAttributionRow[];
+  holding_bucket_performance: SegmentAttributionRow[];
+  time_session_performance: SegmentAttributionRow[];
+  hour_performance: SegmentAttributionRow[];
+  weekday_performance: SegmentAttributionRow[];
+  month_performance: SegmentAttributionRow[];
+  entry_exit_quality: EntryExitQualitySummary;
+  weaknesses: StrategyWeakness[];
+  improvement_hypotheses: ImprovementHypothesis[];
+  statistical_notes: string[];
+  limitations: string[];
+}
+
+export interface BacktestAttributionResponse {
+  run_id: string;
+  symbol: string;
+  strategy_type: string;
+  strategy_version: string;
+  timeframe: string;
+  generated_at: string;
+  health_status: string;
+  headline: string;
+  pnl_attribution: PnLAttributionSummary;
+  main_drivers: PerformanceDriver[];
+  win_loss_comparison: WinLossComparison;
+  entry_exit_quality: EntryExitQualitySummary;
+  statistical_notes: string[];
+}
+
 export type PortfolioOptimizationMethod =
   | 'equal_weight'
   | 'min_variance'
