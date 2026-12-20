@@ -1,43 +1,244 @@
 @import "tailwindcss";
 @config "../tailwind.config.js";
 
-body {
-  background-color: #060b15;
-  color: #f1f5f9;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+/* ============================================================================
+   SignalFlow AI — Editorial Quantitative Finance Design Tokens
+   Obsidian/charcoal precision surfaces paired with crisp alabaster highlights
+   and restrained teal/cyan accents. Respects prefers-reduced-motion.
+   ============================================================================ */
+:root {
+  /* Core Surfaces */
+  --sf-bg-canvas: #050709;
+  --sf-bg-shell: #080a0e;
+  --sf-bg-surface: #0c1015;
+  --sf-bg-elevated: #11161d;
+  --sf-bg-inset: #06080b;
+  --sf-bg-light: #f4f6f8;
+  --sf-bg-light-elevated: #ffffff;
+
+  /* Borders */
+  --sf-border-subtle: rgba(255, 255, 255, 0.06);
+  --sf-border-default: rgba(255, 255, 255, 0.10);
+  --sf-border-strong: rgba(255, 255, 255, 0.16);
+  --sf-border-accent: rgba(20, 184, 166, 0.35);
+  --sf-border-light: rgba(15, 23, 42, 0.10);
+
+  /* Typography Ink */
+  --sf-text-primary: #f4f6f8;
+  --sf-text-secondary: #9aa5b1;
+  --sf-text-muted: #697584;
+  --sf-text-on-light: #0a0d11;
+  --sf-text-on-light-muted: #4b5563;
+
+  /* Restrained Teal & Cyan Accents */
+  --sf-accent-teal: #14b8a6;
+  --sf-accent-cyan: #22d3ee;
+  --sf-accent-soft: rgba(20, 184, 166, 0.12);
+
+  /* Financial Semantic States */
+  --sf-positive: #10b981;
+  --sf-negative: #f43f5e;
+  --sf-warning: #f59e0b;
+  --sf-neutral: #64748b;
+
+  /* Geometry & Motion */
+  --sf-radius-sm: 0.5rem;
+  --sf-radius-md: 0.75rem;
+  --sf-radius-lg: 1rem;
+  --sf-duration-fast: 150ms;
+  --sf-duration-base: 240ms;
+  --sf-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Chart Tokens */
+  --sf-chart-grid: rgba(148, 163, 184, 0.12);
+  --sf-chart-tooltip-bg: #0b0f14;
+  --sf-chart-tooltip-border: rgba(255, 255, 255, 0.14);
 }
 
-/* Custom Sleek Scrollbar */
+html,
+body {
+  background-color: var(--sf-bg-canvas);
+  color: var(--sf-text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3, .font-display {
+  font-family: 'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+/* Tabular numerals for crisp financial alignment */
+.sf-num,
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom Hairline Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #060b15;
+  background: var(--sf-bg-canvas);
 }
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: rgba(20, 184, 166, 0.45);
 }
 
-/* Glassmorphism & Neon helpers */
-.glass-panel {
-  background: rgba(10, 17, 32, 0.85);
+/* Abstract Editorial Teal Mesh (Strictly for hero headers — never over charts) */
+.sf-hero-mesh {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(60% 110% at 92% 0%, rgba(20, 184, 166, 0.16) 0%, rgba(6, 182, 212, 0.05) 42%, transparent 72%),
+    radial-gradient(45% 85% at 10% 100%, rgba(14, 165, 233, 0.07) 0%, transparent 65%),
+    linear-gradient(180deg, #0b0f14 0%, #080b0f 100%);
+  border: 1px solid var(--sf-border-default);
+}
+
+.sf-hero-mesh::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(rgba(45, 212, 191, 0.16) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(125deg, transparent 25%, rgba(0, 0, 0, 0.55) 75%, rgba(0, 0, 0, 0.2) 100%);
+  -webkit-mask-image: linear-gradient(125deg, transparent 25%, rgba(0, 0, 0, 0.55) 75%, rgba(0, 0, 0, 0.2) 100%);
+  pointer-events: none;
+}
+
+.sf-hero-mesh > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Surface Helpers */
+.glass-panel,
+.sf-card {
+  background: rgba(12, 16, 21, 0.92);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--sf-border-default);
+  transition: border-color var(--sf-duration-fast) var(--sf-ease),
+              transform var(--sf-duration-fast) var(--sf-ease);
 }
 
+.sf-card:hover {
+  border-color: var(--sf-border-strong);
+}
+
+.sf-card-elevated {
+  background: var(--sf-bg-elevated);
+  border: 1px solid var(--sf-border-default);
+  box-shadow: 0 14px 36px -18px rgba(0, 0, 0, 0.72);
+}
+
+/* Crisp Editorial Light Band / Contrast Card */
+.sf-surface-light {
+  background: linear-gradient(180deg, #ffffff 0%, #f4f6f8 100%);
+  color: var(--sf-text-on-light);
+  border: 1px solid var(--sf-border-light);
+  box-shadow: 0 1px 2px rgba(10, 13, 17, 0.05), 0 10px 28px -14px rgba(10, 13, 17, 0.16);
+}
+
+.sf-surface-light .sf-muted {
+  color: var(--sf-text-on-light-muted);
+}
+
+/* Restrained Focus Rings for Accessibility */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--sf-accent-teal);
+  outline-offset: 2px;
+}
+
+/* Subtle Entrance Animation */
+@keyframes sfFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in,
+.sf-fade-up {
+  animation: sfFadeUp var(--sf-duration-base) var(--sf-ease) both;
+}
+
+/* Legacy Glow Utilities Softened to Editorial Accent */
 .glow-teal-text {
-  text-shadow: 0 0 12px rgba(20, 184, 166, 0.4);
+  text-shadow: 0 0 18px rgba(20, 184, 166, 0.25);
 }
-
 .glow-green-text {
-  text-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
+  text-shadow: 0 0 16px rgba(16, 185, 129, 0.25);
+}
+.glow-red-text {
+  text-shadow: 0 0 16px rgba(244, 63, 94, 0.25);
 }
 
-.glow-red-text {
-  text-shadow: 0 0 12px rgba(239, 68, 68, 0.4);
+/* Unified Dark Palette Modernization (Elevates existing pages to obsidian/charcoal seamlessly) */
+.bg-\[\#060b15\],
+.bg-\[\#050912\] {
+  background-color: var(--sf-bg-canvas);
+}
+.bg-\[\#070c18\],
+.bg-\[\#070d1a\],
+.bg-\[\#080e1c\],
+.bg-\[\#070c17\] {
+  background-color: var(--sf-bg-shell);
+}
+.bg-\[\#090f1d\],
+.bg-\[\#0a1120\],
+.bg-\[\#091122\] {
+  background-color: var(--sf-bg-surface);
+}
+.bg-\[\#0c1527\],
+.bg-\[\#0d1627\],
+.bg-\[\#0d162a\],
+.bg-\[\#0e172a\] {
+  background-color: var(--sf-bg-elevated);
+}
+.border-\[\#142138\],
+.border-\[\#16233b\],
+.border-\[\#132038\] {
+  border-color: var(--sf-border-subtle);
+}
+.border-\[\#1a2944\],
+.border-\[\#1b2a47\],
+.border-\[\#182949\],
+.border-\[\#1d3158\] {
+  border-color: var(--sf-border-default);
+}
+
+/* Scrollbar utility for horizontal ribbons */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* Respect Reduced Motion Preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

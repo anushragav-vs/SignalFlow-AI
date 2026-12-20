@@ -8,43 +8,59 @@ export default {
   theme: {
     extend: {
       colors: {
-        background: '#060b15',
+        background: '#050709',
+        obsidian: {
+          950: '#050709',
+          900: '#0a0d11',
+          850: '#0f1318',
+          800: '#141920',
+          700: '#1d242d',
+        },
+        alabaster: {
+          50: '#fafbfc',
+          100: '#f3f6f8',
+          200: '#e6ebef',
+          300: '#d0d7de',
+        },
         surface: {
-          DEFAULT: '#0a1120',
-          elevated: '#0e172a',
-          inset: '#060e1d',
-          card: '#0a1120',
-          hover: '#111c34',
+          DEFAULT: '#0a0d11',
+          elevated: '#0f1318',
+          inset: '#06080b',
+          card: '#0c1015',
+          hover: '#141920',
+          light: '#f4f6f8',
         },
         border: {
-          DEFAULT: '#16233b',
-          subtle: '#121b2d',
-          active: '#273c66',
+          DEFAULT: '#1d242d',
+          subtle: '#141a21',
+          active: '#2c3846',
         },
         brand: {
           teal: '#14b8a6',
           cyan: '#06b6d4',
-          blue: '#3b82f6',
+          blue: '#0ea5e9',
+          mint: '#2dd4bf',
         },
         signal: {
           bullish: '#10b981',
-          bearish: '#ef4444',
-          neutral: '#8b5cf6',
+          bearish: '#f43f5e',
+          neutral: '#64748b',
           noise: '#64748b',
           review: '#f59e0b',
-        }
+        },
       },
       fontFamily: {
         sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+        display: ['Space Grotesk', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
         mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
       },
       boxShadow: {
-        'glow-teal': '0 0 20px -3px rgba(20, 184, 166, 0.25)',
-        'glow-blue': '0 0 20px -3px rgba(59, 130, 246, 0.3)',
-        'glow-green': '0 0 15px -2px rgba(16, 185, 129, 0.3)',
-        'card': '0 10px 30px -5px rgba(0, 0, 0, 0.4)',
-      }
+        'glow-teal': '0 0 28px -8px rgba(20, 184, 166, 0.28)',
+        'glow-cyan': '0 0 24px -8px rgba(6, 182, 212, 0.24)',
+        'card': '0 12px 32px -12px rgba(0, 0, 0, 0.6)',
+        'editorial': '0 1px 2px rgba(10, 13, 17, 0.06), 0 8px 24px -12px rgba(10, 13, 17, 0.14)',
+      },
     },
   },
   plugins: [],
-}
+};
