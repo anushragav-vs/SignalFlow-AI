@@ -13,6 +13,7 @@
   "dependencies": {
     "@tanstack/react-query": "^5.104.3",
     "clsx": "^2.1.1",
+    "lightweight-charts": "^5.4.0",
     "lucide-react": "^1.58.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",

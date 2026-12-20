@@ -14,11 +14,19 @@ import { AnalysisPage } from './features/analysis/AnalysisPage';
 import { ReviewQueuePage } from './features/review-queue/ReviewQueuePage';
 import { PerformancePage } from './features/performance/PerformancePage';
 import { SettingsPage } from './features/settings/SettingsPage';
+import { TradingChartsPage } from './features/trading/TradingChartsPage';
+import { MarketScannerPage } from './features/trading/MarketScannerPage';
+import { StrategyBuilderPage } from './features/trading/StrategyBuilderPage';
+import { PaperTradingPage } from './features/trading/PaperTradingPage';
+import { PositionsRiskPage } from './features/trading/PositionsRiskPage';
+import { SignalsPage } from './features/trading/SignalsPage';
+import { TradingJournalPage } from './features/trading/TradingJournalPage';
 import { StockDetailModal } from './components/market/StockDetailModal';
 import { Loader2, RefreshCw } from 'lucide-react';
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<NavTab>('news');
+  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [chartSymbol, setChartSymbol] = useState<string>('EURUSD');
   const [collapsedSidebar, setCollapsedSidebar] = useState<boolean>(false);
 
   // Core Data States
@@ -245,6 +253,43 @@ export const App: React.FC = () => {
               {activeTab === 'prediction' && (
                 <PricePredictionPage />
               )}
+
+              {/* New Quantitative Trading Platform Views */}
+              {activeTab === 'charts' && (
+                <TradingChartsPage initialSymbol={chartSymbol} />
+              )}
+
+              {activeTab === 'scanner' && (
+                <MarketScannerPage
+                  onOpenChart={(sym) => {
+                    setChartSymbol(sym);
+                    setActiveTab('charts');
+                  }}
+                />
+              )}
+
+              {activeTab === 'strategy-builder' && <StrategyBuilderPage />}
+
+              {activeTab === 'paper-trading' && <PaperTradingPage />}
+
+              {activeTab === 'positions-risk' && <PositionsRiskPage />}
+
+              {activeTab === 'signals' && (
+                <SignalsPage
+                  onOpenChart={(sym) => {
+                    setChartSymbol(sym);
+                    setActiveTab('charts');
+                  }}
+                />
+              )}
+
+              {activeTab === 'journal' && <TradingJournalPage />}
+
+              {activeTab === 'backtesting' && <QuantLabsPage initialLab="backtesting" />}
+
+              {activeTab === 'attribution' && <QuantLabsPage initialLab="backtesting" />}
+
+              {activeTab === 'portfolio' && <QuantLabsPage initialLab="portfolio" />}
 
               {/* Tab 4: Quant Labs Suite (Research, Performance, Validation) */}
               {activeTab === 'quant-labs' && (
