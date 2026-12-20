@@ -117,6 +117,12 @@ class SimulatedTrade(BaseModel):
     total_cost: float
     net_pnl: float
     return_pct: float
+    initial_capital: Optional[float] = None
+    allocated_capital: Optional[float] = None
+    initial_stop_loss: Optional[float] = None
+    initial_take_profit: Optional[float] = None
+    trailing_stop_distance: Optional[float] = None
+    entry_indicators: Dict[str, Any] = Field(default_factory=dict)
 
 
 class BacktestMetrics(BaseModel):

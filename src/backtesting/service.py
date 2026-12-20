@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Sequence
 import uuid
 
 from config import config
+from src.backtesting.explainability.service import BacktestExplainabilityService
 from src.backtesting.models import BacktestRunConfig, BacktestRunSummary
 from src.backtesting.repository import BacktestRepository
 from src.backtesting.simulator import CausalExecutionSimulator
@@ -56,6 +57,10 @@ class BacktestService:
 
         self.simulator = CausalExecutionSimulator()
         self.validator = BacktestValidator(simulator=self.simulator)
+        self.explainability = BacktestExplainabilityService(
+            repository=self.repository,
+            candle_store=self.candle_store,
+        )
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="backtest-worker")
         self._run_lock = threading.Lock()
 
@@ -226,6 +231,11 @@ class BacktestService:
                 limitations=limitations,
             )
             self.repository.save_run(summary)
+            if summary.status == "completed":
+                try:
+                    self.explainability.explain_run(run_id, candles_override=candles, force_refresh=True)
+                except Exception as exp_exc:
+                    logger.warning(f"Explainability precomputation failed for {run_id}: {exp_exc}")
             return summary
         except Exception as exc:
             logger.exception(f"Backtest run {run_id} failed: {exc}")
@@ -279,3 +289,18 @@ class BacktestService:
 
     def list_strategies(self) -> List[Dict[str, Any]]:
         return list_strategy_metadata()
+
+    def get_diagnostics(self, run_id: str) -> Any:
+        return self.explainability.get_diagnostics(run_id)
+
+    def get_attribution(self, run_id: str) -> Any:
+        return self.explainability.get_attribution(run_id)
+
+    def list_trades(self, **kwargs: Any) -> Any:
+        return self.explainability.list_trades(**kwargs)
+
+    def get_trade_detail(self, run_id: str, trade_id: int) -> Any:
+        return self.explainability.get_trade_detail(run_id, trade_id)
+
+    def explain_run(self, run_id: str, force_refresh: bool = False) -> Any:
+        return self.explainability.explain_run(run_id, force_refresh=force_refresh)

@@ -6,9 +6,10 @@ signals, candles, or production prediction ledgers.
 """
 
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import json
 import sqlite3
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from config import config
 from src.backtesting.models import (
@@ -127,6 +128,32 @@ class BacktestRepository:
                 """
             )
 
+            existing_cols = {
+                r["name"] for r in conn.execute("PRAGMA table_info(backtest_trades)").fetchall()
+            }
+            migrations = [
+                ("initial_capital", "REAL"),
+                ("allocated_capital", "REAL"),
+                ("initial_stop_loss", "REAL"),
+                ("initial_take_profit", "REAL"),
+                ("trailing_stop_distance", "REAL"),
+                ("entry_indicators_json", "TEXT"),
+            ]
+            for col_name, col_type in migrations:
+                if col_name not in existing_cols:
+                    conn.execute(f"ALTER TABLE backtest_trades ADD COLUMN {col_name} {col_type}")
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS backtest_explainability (
+                    run_id TEXT PRIMARY KEY,
+                    diagnosis_json TEXT NOT NULL,
+                    trade_explanations_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+
             for row in conn.execute("SELECT DISTINCT symbol FROM backtest_runs").fetchall():
                 if not market_universe_registry.is_supported(row["symbol"]):
                     conn.execute("UPDATE backtest_runs SET is_legacy = 1 WHERE symbol = ?", (row["symbol"],))
@@ -202,8 +229,10 @@ class BacktestRepository:
                         entry_regime, exit_regime, entry_reason, exit_reason,
                         holding_bars, holding_minutes, gross_pnl, spread_cost,
                         slippage_cost, commission_cost, swap_cost, total_cost,
-                        net_pnl, return_pct
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        net_pnl, return_pct,
+                        initial_capital, allocated_capital, initial_stop_loss,
+                        initial_take_profit, trailing_stop_distance, entry_indicators_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     [
                         (
@@ -234,6 +263,12 @@ class BacktestRepository:
                             t.total_cost,
                             t.net_pnl,
                             t.return_pct,
+                            t.initial_capital,
+                            t.allocated_capital,
+                            t.initial_stop_loss,
+                            t.initial_take_profit,
+                            t.trailing_stop_distance,
+                            json.dumps(t.entry_indicators or {}),
                         )
                         for t in summary.trades
                     ],
@@ -250,37 +285,66 @@ class BacktestRepository:
                 (run_id,),
             ).fetchall()
 
-        trades = [
-            SimulatedTrade(
-                trade_id=int(r["trade_id"]),
-                symbol=r["symbol"],
-                direction=r["direction"],
-                signal_timestamp=r["signal_timestamp"],
-                entry_timestamp=r["entry_timestamp"],
-                exit_timestamp=r["exit_timestamp"],
-                entry_price=float(r["entry_price"]),
-                exit_price=float(r["exit_price"]),
-                entry_fill_price=float(r["entry_fill_price"]),
-                exit_fill_price=float(r["exit_fill_price"]),
-                quantity=float(r["quantity"]),
-                notional_value=float(r["notional_value"]),
-                entry_regime=r["entry_regime"],
-                exit_regime=r["exit_regime"],
-                entry_reason=r["entry_reason"],
-                exit_reason=r["exit_reason"],
-                holding_bars=int(r["holding_bars"]),
-                holding_minutes=float(r["holding_minutes"]),
-                gross_pnl=float(r["gross_pnl"]),
-                spread_cost=float(r["spread_cost"]),
-                slippage_cost=float(r["slippage_cost"]),
-                commission_cost=float(r["commission_cost"]),
-                swap_cost=float(r["swap_cost"]),
-                total_cost=float(r["total_cost"]),
-                net_pnl=float(r["net_pnl"]),
-                return_pct=float(r["return_pct"]),
+        trades = []
+        for r in t_rows:
+            keys = set(r.keys())
+            raw_ind = r["entry_indicators_json"] if "entry_indicators_json" in keys else None
+            trades.append(
+                SimulatedTrade(
+                    trade_id=int(r["trade_id"]),
+                    symbol=r["symbol"],
+                    direction=r["direction"],
+                    signal_timestamp=r["signal_timestamp"],
+                    entry_timestamp=r["entry_timestamp"],
+                    exit_timestamp=r["exit_timestamp"],
+                    entry_price=float(r["entry_price"]),
+                    exit_price=float(r["exit_price"]),
+                    entry_fill_price=float(r["entry_fill_price"]),
+                    exit_fill_price=float(r["exit_fill_price"]),
+                    quantity=float(r["quantity"]),
+                    notional_value=float(r["notional_value"]),
+                    entry_regime=r["entry_regime"],
+                    exit_regime=r["exit_regime"],
+                    entry_reason=r["entry_reason"],
+                    exit_reason=r["exit_reason"],
+                    holding_bars=int(r["holding_bars"]),
+                    holding_minutes=float(r["holding_minutes"]),
+                    gross_pnl=float(r["gross_pnl"]),
+                    spread_cost=float(r["spread_cost"]),
+                    slippage_cost=float(r["slippage_cost"]),
+                    commission_cost=float(r["commission_cost"]),
+                    swap_cost=float(r["swap_cost"]),
+                    total_cost=float(r["total_cost"]),
+                    net_pnl=float(r["net_pnl"]),
+                    return_pct=float(r["return_pct"]),
+                    initial_capital=(
+                        float(r["initial_capital"])
+                        if ("initial_capital" in keys and r["initial_capital"] is not None)
+                        else None
+                    ),
+                    allocated_capital=(
+                        float(r["allocated_capital"])
+                        if ("allocated_capital" in keys and r["allocated_capital"] is not None)
+                        else None
+                    ),
+                    initial_stop_loss=(
+                        float(r["initial_stop_loss"])
+                        if ("initial_stop_loss" in keys and r["initial_stop_loss"] is not None)
+                        else None
+                    ),
+                    initial_take_profit=(
+                        float(r["initial_take_profit"])
+                        if ("initial_take_profit" in keys and r["initial_take_profit"] is not None)
+                        else None
+                    ),
+                    trailing_stop_distance=(
+                        float(r["trailing_stop_distance"])
+                        if ("trailing_stop_distance" in keys and r["trailing_stop_distance"] is not None)
+                        else None
+                    ),
+                    entry_indicators=json.loads(raw_ind) if raw_ind else {},
+                )
             )
-            for r in t_rows
-        ]
 
         return BacktestRunSummary(
             run_id=row["run_id"],
@@ -365,3 +429,40 @@ class BacktestRepository:
                 }
             )
         return out
+
+    def save_explainability(
+        self,
+        run_id: str,
+        diagnosis_dict: Dict[str, Any],
+        trade_explanations: List[Dict[str, Any]],
+    ) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO backtest_explainability (
+                    run_id, diagnosis_json, trade_explanations_json, updated_at
+                ) VALUES (?, ?, ?, ?)
+                ON CONFLICT(run_id) DO UPDATE SET
+                    diagnosis_json=excluded.diagnosis_json,
+                    trade_explanations_json=excluded.trade_explanations_json,
+                    updated_at=excluded.updated_at
+                """,
+                (run_id, json.dumps(diagnosis_dict), json.dumps(trade_explanations), now),
+            )
+            conn.commit()
+
+    def get_explainability(self, run_id: str) -> Optional[Tuple[Dict[str, Any], List[Dict[str, Any]]]]:
+        with self._get_conn() as conn:
+            row = conn.execute(
+                "SELECT diagnosis_json, trade_explanations_json FROM backtest_explainability WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+        if not row:
+            return None
+        return json.loads(row["diagnosis_json"]), json.loads(row["trade_explanations_json"])
+
+    def delete_explainability(self, run_id: str) -> None:
+        with self._get_conn() as conn:
+            conn.execute("DELETE FROM backtest_explainability WHERE run_id = ?", (run_id,))
+            conn.commit()

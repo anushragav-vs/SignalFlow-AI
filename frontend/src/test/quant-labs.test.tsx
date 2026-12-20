@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { QuantLabsPage } from '../features/quant-labs/QuantLabsPage';
 import { ResearchLabView } from '../features/quant-labs/ResearchLabView';
 import { PerformanceLabView } from '../features/quant-labs/PerformanceLabView';
 import { PortfolioLabView } from '../features/quant-labs/PortfolioLabView';
+import { BacktestingLabView } from '../features/quant-labs/BacktestingLabView';
 import { Sidebar } from '../components/layout/Sidebar';
 import { ApiError, api } from '../lib/api-client';
 import type {
@@ -21,6 +22,9 @@ import type {
   QuantPerformanceSummaryResponse,
   QuantValidationSummaryResponse,
   PortfolioAnalysisReport,
+  StrategyDiagnosis,
+  TradeExplanation,
+  TradeExplorerResponse,
 } from '../types';
 
 const mockComparisons: QuantComparisonsResponse = {
@@ -1859,5 +1863,467 @@ describe('SignalFlow AI - Quant Labs Frontend Suite', () => {
     fireEvent.click(screen.getByText('Run Portfolio Analysis'));
     expect(onAnalyze).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent(/outside active universe/i);
+  });
+
+  it('renders Strategy Diagnosis ("Why Win/Lose"), Interactive Trade Explorer filtering/sorting/pagination, TradeDetailModal, and error states cleanly', async () => {
+    const mockRun: BacktestRunDetail = {
+      run_id: 'bt_exp_ui',
+      name: 'Momentum EURUSD Attribution Test',
+      status: 'completed',
+      created_at: '2026-12-10T10:00:00Z',
+      completed_at: '2026-12-10T10:01:00Z',
+      config: {
+        strategy_type: 'trend_momentum',
+        strategy_version: '1.0.0',
+        symbol: 'EURUSD',
+        timeframe: '1h',
+        parameters: { fast_period: 9, slow_period: 21 },
+        execution: { initial_capital: 10000, position_size_pct: 0.25 },
+        train_ratio: 0.7,
+        walk_forward_splits: 2,
+        run_sensitivity: false,
+        run_multi_instrument_robustness: false,
+        include_baseline_comparison: false,
+      },
+      resolved_costs: { spread_pips: 1.5, pip_size: 0.0001, slippage_pips: 0.5, commission_bps: 2.0, swap_daily_bps: 0.0 },
+      data_coverage: { symbol: 'EURUSD', asset_class: 'FOREX', timeframe: '1h', clean_candles: 240, evaluated_bars: 200, span_days: 10 },
+      overall_metrics: {
+        sample_sufficient: true,
+        total_return_pct: -1.4,
+        net_profit: -140.0,
+        gross_profit: 210.0,
+        gross_loss: -240.0,
+        total_costs: 110.0,
+        cost_drag_pct: 1.1,
+        max_drawdown_pct: 3.4,
+        max_drawdown_abs: 340.0,
+        avg_drawdown_pct: 1.1,
+        ulcer_index: 1.4,
+        max_drawdown_duration_bars: 25,
+        num_trades: 12,
+        winning_trades: 4,
+        losing_trades: 8,
+        win_rate_pct: 33.33,
+        profit_factor: 0.62,
+        sharpe_ratio: -0.45,
+        sortino_ratio: -0.6,
+        exposure_pct: 42.0,
+        turnover_multiple: 12.0,
+      },
+      baseline_metrics: null,
+      regime_performance: [],
+      equity_curve: [
+        { timestamp: '2026-12-01T00:00:00Z', equity: 10000, gross_equity: 10000, drawdown_pct: 0, drawdown_abs: 0, regime: 'TRENDING', position_dir: 0, close: 1.1 },
+        { timestamp: '2026-12-10T00:00:00Z', equity: 9860, gross_equity: 9970, drawdown_pct: 1.4, drawdown_abs: 140, regime: 'RANGING', position_dir: 0, close: 1.095 },
+      ],
+      daily_pnl: [],
+      drawdown_episodes: [],
+      trades: [],
+      validation: null,
+      warnings: [],
+      methodology: {},
+      limitations: [],
+    };
+
+    const mockDiagnosis: StrategyDiagnosis = {
+      run_id: 'bt_exp_ui',
+      symbol: 'EURUSD',
+      asset_class: 'FOREX',
+      strategy_type: 'trend_momentum',
+      strategy_version: '1.0.0',
+      timeframe: '1h',
+      generated_at: '2026-12-10T10:01:05Z',
+      data_coverage: { clean_candles: 240 },
+      health_status: 'Unprofitable',
+      headline: 'Net unprofitable (-$140.00) over 12 trades; top measured detractor: Execution Transaction Costs.',
+      pnl_attribution: {
+        gross_profit_all_trades: 210,
+        gross_loss_all_trades: -240,
+        gross_profit_winning_trades: 210,
+        gross_loss_losing_trades: -240,
+        gross_total_pnl: -30,
+        total_spread_cost: 65,
+        total_slippage_cost: 25,
+        total_commission_cost: 20,
+        total_swap_cost: 0,
+        total_other_costs: 0,
+        total_costs: 110,
+        sum_trade_net_pnl: -140,
+        reported_net_profit: -140,
+        reconciliation_residual: 0,
+        reconciled_exactly: true,
+        cost_drag_pct_of_capital: 1.1,
+        cost_share_of_abs_gross_pct: 24.4,
+        gross_positive_net_negative_count: 2,
+        cumulative_trade_contributions: [
+          { trade_id: 1, exit_timestamp: '2026-12-03T00:00:00Z', net_pnl: 85, gross_pnl: 95, total_cost: 10, cumulative_net_pnl: 85, cumulative_gross_pnl: 95, cumulative_cost: 10, outcome: 'WIN' },
+          { trade_id: 2, exit_timestamp: '2026-12-05T00:00:00Z', net_pnl: -75, gross_pnl: -65, total_cost: 10, cumulative_net_pnl: 10, cumulative_gross_pnl: 30, cumulative_cost: 20, outcome: 'LOSS' },
+        ],
+      },
+      win_loss_comparison: {
+        total_trades: 12,
+        winning_trades: 4,
+        losing_trades: 8,
+        breakeven_trades: 0,
+        win_rate_pct: 33.33,
+        avg_win_pnl: 52.5,
+        avg_loss_pnl: -43.75,
+        median_win_pnl: 48,
+        median_loss_pnl: -42,
+        largest_win_pnl: 85,
+        largest_loss_pnl: -75,
+        avg_win_loss_ratio: 1.2,
+        expectancy_per_trade: -11.67,
+        profit_factor: 0.62,
+        max_consecutive_wins: 2,
+        max_consecutive_losses: 5,
+        primary_loss_drivers: ['Low win rate (33.3% across 12 trades)'],
+        winning_avg_holding_bars: 9,
+        losing_avg_holding_bars: 5,
+        winning_avg_mfe_pct: 0.65,
+        losing_avg_mfe_pct: 0.14,
+        winning_avg_mae_pct: 0.18,
+        losing_avg_mae_pct: 0.45,
+        winning_avg_cost: 9.1,
+        losing_avg_cost: 9.2,
+        winning_dominant_regime: 'TRENDING',
+        losing_dominant_regime: 'RANGING',
+        winning_dominant_direction: 'LONG',
+        losing_dominant_direction: 'SHORT',
+      },
+      main_drivers: [
+        {
+          rank: 1,
+          driver_id: 'transaction_costs',
+          title: 'Execution Transaction Costs (Spread + Slippage + Comm + Swap)',
+          impact_usd: -110,
+          impact_share_pct: 78.6,
+          impact_direction: 'negative',
+          supporting_trade_count: 12,
+          evidence_strength: 'statistically_supported',
+          description: 'Cumulative costs of $110.00 flipped 2 gross-positive trade(s) into net losses.',
+        },
+      ],
+      regime_performance: [
+        {
+          segment_key: 'RANGING',
+          segment_label: 'Ranging / Mean-Reverting',
+          trade_count: 6,
+          win_count: 1,
+          loss_count: 5,
+          breakeven_count: 0,
+          win_rate_pct: 16.7,
+          gross_pnl: -110,
+          total_cost: 55,
+          net_pnl: -165,
+          avg_net_pnl: -27.5,
+          max_drawdown_abs: 165,
+          sample_sufficient: false,
+          conclusion_tier: 'insufficient_sample_size',
+        },
+      ],
+      directional_performance: [],
+      exit_reason_performance: [],
+      holding_bucket_performance: [],
+      time_session_performance: [
+        {
+          segment_key: 'LONDON (07-12 UTC)',
+          segment_label: 'LONDON (07-12 UTC)',
+          trade_count: 7,
+          win_count: 3,
+          loss_count: 4,
+          breakeven_count: 0,
+          win_rate_pct: 42.9,
+          gross_pnl: 20,
+          total_cost: 60,
+          net_pnl: -40,
+          max_drawdown_abs: 80,
+          sample_sufficient: false,
+          conclusion_tier: 'insufficient_sample_size',
+        },
+      ],
+      hour_performance: [],
+      weekday_performance: [],
+      month_performance: [],
+      entry_exit_quality: {
+        sl_exit_count: 6,
+        tp_exit_count: 3,
+        trailing_stop_exit_count: 1,
+        reversal_exit_count: 2,
+        eod_exit_count: 0,
+        circuit_breaker_exit_count: 0,
+        other_exit_count: 0,
+        profit_giveback_trades_count: 1,
+        quality_observations: ['Trend-aligned entries achieved 50.0% win rate vs 16.7% counter-trend.'],
+      },
+      weaknesses: [
+        {
+          diagnostic_id: 'excessive_trading_costs',
+          name: 'Excessive Transaction Cost Drag',
+          severity: 'high',
+          supporting_trade_count: 12,
+          total_trade_count: 12,
+          measured_result: '$110.00 costs',
+          comparison_baseline: '< 25% of gross price excursion magnitude',
+          explanation: 'Spread and slippage materially eroded net expectancy.',
+          evidence_quality: 'Accounting exact across all trades',
+          sample_sufficient: true,
+          conclusion_tier: 'statistically_supported',
+        },
+      ],
+      improvement_hypotheses: [
+        {
+          hypothesis_id: 'hyp_1_excessive_trading_costs',
+          weakness_id: 'excessive_trading_costs',
+          identified_problem: 'Excessive Transaction Cost Drag: $110.00 costs',
+          supporting_evidence: 'Spread and slippage materially eroded net expectancy (n=12).',
+          proposed_experiment: 'Evaluate shifting from 15m to 1h signals to lower cost turnover.',
+          metric_to_monitor: 'Out-of-sample cost share of gross profit & net Sharpe ratio',
+          potential_trade_off: 'Fewer total trades.',
+          sample_size: 12,
+          research_disclaimer: 'Exploratory research hypothesis only.',
+        },
+      ],
+      statistical_notes: ['Holm-Bonferroni adjusted across cohorts (n>=10).'],
+      limitations: ['Strictly research-only simulation.'],
+    };
+
+    const mockExplorer: TradeExplorerResponse = {
+      run_id: 'bt_exp_ui',
+      symbol: 'EURUSD',
+      strategy_type: 'trend_momentum',
+      timeframe: '1h',
+      total_trades: 12,
+      filtered_trades: 2,
+      page: 1,
+      page_size: 25,
+      total_pages: 2,
+      trades: [
+        {
+          run_id: 'bt_exp_ui',
+          trade_id: 1,
+          symbol: 'EURUSD',
+          direction: 'LONG',
+          outcome: 'WIN',
+          entry_timestamp: '2026-12-01T08:00:00Z',
+          exit_timestamp: '2026-12-01T14:00:00Z',
+          entry_price: 1.1,
+          exit_price: 1.104,
+          entry_fill_price: 1.1002,
+          exit_fill_price: 1.1038,
+          holding_bars: 6,
+          holding_minutes: 360,
+          gross_pnl: 95,
+          total_cost: 10,
+          net_pnl: 85,
+          return_pct: 0.85,
+          entry_regime: 'TRENDING',
+          exit_regime: 'TRENDING',
+          exit_reason: 'take_profit',
+          exit_category: 'take_profit',
+          mfe_pct: 0.48,
+          mae_pct: 0.12,
+          explainability_status: 'complete',
+          headline_summary: 'Winning LONG (+85.00) exited via take profit',
+          evidence_tags: ['TREND_ALIGNED', 'TP_REACHED'],
+        },
+        {
+          run_id: 'bt_exp_ui',
+          trade_id: 2,
+          symbol: 'EURUSD',
+          direction: 'SHORT',
+          outcome: 'LOSS',
+          entry_timestamp: '2026-12-02T10:00:00Z',
+          exit_timestamp: '2026-12-02T12:00:00Z',
+          entry_price: 1.102,
+          exit_price: 1.105,
+          entry_fill_price: 1.1018,
+          exit_fill_price: 1.1052,
+          holding_bars: 2,
+          holding_minutes: 120,
+          gross_pnl: -65,
+          total_cost: 10,
+          net_pnl: -75,
+          return_pct: -0.75,
+          entry_regime: 'RANGING',
+          exit_regime: 'RANGING',
+          exit_reason: 'stop_loss',
+          exit_category: 'stop_loss',
+          mfe_pct: null,
+          mae_pct: null,
+          explainability_status: 'insufficient_data',
+          headline_summary: 'Insufficient data to determine the reason.',
+          evidence_tags: ['INSUFFICIENT_EVIDENCE'],
+        },
+      ],
+    };
+
+    const mockTradeDetail: TradeExplanation = {
+      run_id: 'bt_exp_ui',
+      trade_id: 1,
+      symbol: 'EURUSD',
+      asset_class: 'FOREX',
+      strategy_type: 'trend_momentum',
+      strategy_version: '1.0.0',
+      timeframe: '1h',
+      dataset_note: 'EURUSD (FOREX) • 1h • 240 clean bars',
+      direction: 'LONG',
+      outcome: 'WIN',
+      holding_bars: 6,
+      holding_minutes: 360,
+      explainability_status: 'complete',
+      headline_summary: 'Winning LONG (+85.00) exited via take profit',
+      evidence_tags: ['TREND_ALIGNED', 'TP_REACHED'],
+      explanation_bullets: [
+        'Entry was aligned with the prevailing bullish trend (ADX=29.4) under TRENDING regime.',
+        'Take-profit target reached at 1.10380.',
+      ],
+      valid_strategy_loss_distinction: null,
+      attribution: {
+        run_id: 'bt_exp_ui',
+        trade_id: 1,
+        symbol: 'EURUSD',
+        strategy_type: 'trend_momentum',
+        timeframe: '1h',
+        direction: 'LONG',
+        gross_pnl: 95,
+        spread_cost: 6,
+        slippage_cost: 2,
+        commission_cost: 2,
+        swap_cost: 0,
+        other_costs: 0,
+        total_cost: 10,
+        net_pnl: 85,
+        return_pct: 0.85,
+        cost_pct_of_notional: 0.1,
+        flipped_positive_to_negative_by_costs: false,
+        reconciliation_diff: 0,
+        reconciled_exactly: true,
+      },
+      entry_evidence: {
+        signal_timestamp: '2026-12-01T07:00:00Z',
+        entry_timestamp: '2026-12-01T08:00:00Z',
+        entry_regime: 'TRENDING',
+        entry_reason: 'ema_crossover_long',
+        evidence_available: true,
+        evidence_source: 'simulation_snapshot',
+        trend_direction: 'BULLISH',
+        entry_aligned_with_trend: true,
+        ma_alignment: 'BULLISH_STACK',
+        adx: 29.4,
+        atr: 0.0012,
+        atr_norm: 0.0011,
+        rsi_14: 58.2,
+        bb_zscore: 1.15,
+        volatility_percentile: 45,
+        entry_price: 1.1,
+        entry_fill_price: 1.1002,
+        initial_stop_loss: 1.0975,
+        initial_take_profit: 1.104,
+        allocated_capital: 2500,
+      },
+      movement: {
+        path_available: true,
+        bars_observed: 3,
+        expected_bars: 6,
+        missing_candle_bars: 0,
+        incomplete_candle_bars: 0,
+        mfe_price: 1.1045,
+        mae_price: 1.0992,
+        mfe_abs: 102,
+        mae_abs: 18,
+        mfe_pct: 0.48,
+        mae_pct: 0.12,
+        bars_to_mfe: 2,
+        bars_to_mae: 1,
+        realized_vs_mfe_ratio: 0.93,
+        recovered_after_adverse_move: true,
+        intrabar_sequence_ambiguous: false,
+      },
+      exit_analysis: {
+        exit_timestamp: '2026-12-01T14:00:00Z',
+        exit_regime: 'TRENDING',
+        exit_price: 1.104,
+        exit_fill_price: 1.1038,
+        raw_exit_reason: 'take_profit',
+        exit_category: 'take_profit',
+        trailing_stop_activated: false,
+        exit_consistent_with_rules: true,
+        summary_note: 'Take-profit target reached at 1.10380.',
+      },
+      price_path: [
+        { timestamp: '2026-12-01T08:00:00Z', bar_index: 0, open: 1.1, high: 1.101, low: 1.0992, close: 1.1005, is_entry_bar: true, is_exit_bar: false },
+        { timestamp: '2026-12-01T14:00:00Z', bar_index: 1, open: 1.1015, high: 1.1045, low: 1.101, close: 1.104, is_entry_bar: false, is_exit_bar: true },
+      ],
+    };
+
+    const diagSpy = vi.spyOn(api, 'getBacktestDiagnostics').mockResolvedValue(mockDiagnosis);
+    const tradesSpy = vi.spyOn(api, 'getBacktestTrades').mockResolvedValue(mockExplorer);
+    const detailSpy = vi.spyOn(api, 'getBacktestTradeDetail').mockResolvedValue(mockTradeDetail);
+
+    render(
+      <BacktestingLabView
+        universeInstruments={[]}
+        strategies={[]}
+        runsList={[]}
+        activeRun={mockRun}
+        selectedRunId="bt_exp_ui"
+        isLoadingList={false}
+        isLoadingRun={false}
+        isRunningBacktest={false}
+        actionNotice={null}
+        onSelectRun={() => {}}
+        onRefresh={() => {}}
+        onRunBacktest={() => {}}
+      />
+    );
+
+    await waitFor(() => {
+      expect(diagSpy).toHaveBeenCalledWith('bt_exp_ui');
+      expect(tradesSpy).toHaveBeenCalled();
+    });
+
+    // Switch to Why Win/Lose diagnosis view
+    fireEvent.click(screen.getByText('Why Win/Lose'));
+    await waitFor(() => {
+      expect(screen.getByText(/Why Is This Strategy Winning or Losing\?/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/Excessive Transaction Cost Drag/i).length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText(/Potential Strategy Improvements/i)).toBeInTheDocument();
+      expect(screen.getByText(/PnL Reconciled/i)).toBeInTheDocument();
+    });
+
+    // Switch to Regimes & Trades -> Trade Explorer filters, sorting, pagination & detail modal
+    fireEvent.click(screen.getByText('Regimes & Trades'));
+    await waitFor(() => {
+      expect(screen.getByText(/Interactive Explorer/i)).toBeInTheDocument();
+      expect(screen.getByText(/#1/)).toBeInTheDocument();
+      expect(screen.getByText(/insufficient_data/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('Next'));
+    fireEvent.change(screen.getByLabelText('Filter Trades by Outcome'), { target: { value: 'WIN' } });
+    fireEvent.change(screen.getByLabelText('Sort Trades By'), { target: { value: 'net_pnl' } });
+    await waitFor(() => {
+      expect(tradesSpy).toHaveBeenCalledWith(
+        'bt_exp_ui',
+        expect.objectContaining({ outcome: 'WIN', sort_by: 'net_pnl' })
+      );
+    });
+    const row1Cell = await screen.findByText('#1');
+
+    // Click row #1 to inspect individual trade explanation modal
+    fireEvent.click(row1Cell);
+    await waitFor(() => {
+      expect(detailSpy).toHaveBeenCalledWith('bt_exp_ui', 1);
+      const modal = screen.getByRole('dialog', { name: /Trade Explanation Detail/i });
+      expect(modal).toBeInTheDocument();
+      expect(within(modal).getByText(/Causal Entry Evidence/i)).toBeInTheDocument();
+      expect(within(modal).getByText(/Actual Historical Price Path/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByLabelText('Close trade detail modal'));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
   });
 });

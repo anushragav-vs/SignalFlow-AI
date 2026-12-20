@@ -540,6 +540,64 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  getBacktestDiagnostics: (runId: string) =>
+    fetchJson<import('../types').StrategyDiagnosis>(
+      `${API_BASE}/backtests/${encodeURIComponent(runId)}/diagnostics`
+    ),
+
+  getBacktestAttribution: (runId: string) =>
+    fetchJson<import('../types').BacktestAttributionResponse>(
+      `${API_BASE}/backtests/${encodeURIComponent(runId)}/attribution`
+    ),
+
+  getBacktestTrades: (
+    runId: string,
+    params?: {
+      outcome?: string;
+      direction?: string;
+      regime?: string;
+      exit_reason?: string;
+      instrument?: string;
+      start_date?: string;
+      end_date?: string;
+      sort_by?: string;
+      sort_order?: string;
+      page?: number;
+      page_size?: number;
+    }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.outcome && params.outcome !== 'ALL') qs.set('outcome', params.outcome);
+    if (params?.direction && params.direction !== 'ALL') qs.set('direction', params.direction);
+    if (params?.regime && params.regime !== 'ALL') qs.set('regime', params.regime);
+    if (params?.exit_reason && params.exit_reason !== 'all') qs.set('exit_reason', params.exit_reason);
+    if (params?.instrument && params.instrument !== 'ALL') qs.set('instrument', params.instrument);
+    if (params?.start_date) qs.set('start_date', params.start_date);
+    if (params?.end_date) qs.set('end_date', params.end_date);
+    if (params?.sort_by) qs.set('sort_by', params.sort_by);
+    if (params?.sort_order) qs.set('sort_order', params.sort_order);
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.page_size) qs.set('page_size', String(params.page_size));
+    const q = qs.toString();
+    return fetchJson<import('../types').TradeExplorerResponse>(
+      `${API_BASE}/backtests/${encodeURIComponent(runId)}/trades${q ? `?${q}` : ''}`
+    );
+  },
+
+  getBacktestTradeDetail: (runId: string, tradeId: number) =>
+    fetchJson<import('../types').TradeExplanation>(
+      `${API_BASE}/backtests/${encodeURIComponent(runId)}/trades/${tradeId}`
+    ),
+
+  explainBacktest: (runId: string, forceRefresh = false) =>
+    fetchJson<{ run_id: string; status: string; trade_count: number; diagnosis: import('../types').StrategyDiagnosis }>(
+      `${API_BASE}/backtests/${encodeURIComponent(runId)}/explain`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ force_refresh: forceRefresh }),
+      }
+    ),
+
   // Portfolio Construction & Risk Analytics Endpoints
   getPortfolioConfigs: (limit?: number) =>
     fetchJson<{ count: number; configs: SavedPortfolioConfig[] }>(
