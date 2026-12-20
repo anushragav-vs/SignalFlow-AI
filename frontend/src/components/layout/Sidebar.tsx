@@ -15,12 +15,14 @@ import {
   Scale,
   Settings,
   ShieldAlert,
+  TrendingUp,
   Wallet,
 } from 'lucide-react';
 
 export type NavTab =
   | 'overview'
   | 'intelligence'
+  | 'prediction'
   | 'scanner'
   | 'charts'
   | 'signals'
@@ -34,7 +36,6 @@ export type NavTab =
   | 'settings'
   // Preserved internal legacy routes (accessible programmatically)
   | 'news'
-  | 'prediction'
   | 'quant-labs'
   | 'analysis'
   | 'review'
@@ -80,6 +81,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           badge: unreadAlertCount > 0 ? unreadAlertCount : null,
           badgeColor: 'bg-rose-500/20 text-rose-400 border border-rose-500/30',
         },
+        { id: 'prediction', label: 'Predictions', icon: TrendingUp, badge: null },
         { id: 'scanner', label: 'Market Scanner', icon: Filter, badge: null },
         { id: 'charts', label: 'Trading Charts', icon: CandlestickChart, badge: null },
       ],
