@@ -20,6 +20,7 @@ import { Loader2, RefreshCw } from 'lucide-react';
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>('news');
   const [collapsedSidebar, setCollapsedSidebar] = useState<boolean>(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   // Core Data States
   const [signals, setSignals] = useState<Signal[]>([]);
@@ -153,16 +154,20 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#060b15] text-slate-100 flex flex-col selection:bg-brand-teal/30 selection:text-white">
-      {/* 1. Top Market Ribbon (AlphaPro Style with Live Tickers) */}
+    <div className="min-h-screen bg-[#050709] text-[#f4f6f8] flex flex-col selection:bg-teal-500/25 selection:text-white overflow-x-hidden">
+      {/* 1. Top Market Ribbon */}
       <TopMarketRibbon onSelectStock={setSelectedStock} />
 
-      {/* 2. Platform Header (VoiceWatch AI Style) */}
-      <Header health={health || undefined} isBackendConnected={isBackendConnected} />
+      {/* 2. Platform Header */}
+      <Header
+        health={health || undefined}
+        isBackendConnected={isBackendConnected}
+        onToggleMobileMenu={() => setMobileMenuOpen((v) => !v)}
+      />
 
       {/* 3. Main Workspace Layout */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Left Sidebar */}
+      <div className="flex-1 flex min-w-0">
+        {/* Left Sidebar / Mobile Drawer */}
         <Sidebar
           activeTab={activeTab}
           onSelectTab={setActiveTab}
@@ -170,32 +175,36 @@ export const App: React.FC = () => {
           unreadAlertCount={unreadAlertCount}
           collapsed={collapsedSidebar}
           onToggleCollapse={() => setCollapsedSidebar(!collapsedSidebar)}
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
         />
 
         {/* Center Content Workspace */}
-        <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 bg-[#060b15]">
-          {/* Global Refresh Bar */}
-          <div className="flex items-center justify-between pb-4 mb-4 border-b border-[#142138] text-xs">
-            <div className="flex items-center gap-2 text-slate-400">
-              <span>View:</span>
-              <span className="font-bold text-white uppercase tracking-wider font-mono text-[11px]">
+        <main className="flex-1 min-w-0 overflow-y-auto p-4 md:p-6 lg:p-8 bg-[#050709]">
+          {/* Subtle Breadcrumb & Ledger Sync Bar */}
+          <div className="flex items-center justify-between pb-3 mb-5 border-b border-white/[0.06] text-xs">
+            <div className="flex items-center gap-2 text-slate-500 font-mono text-[11px]">
+              <span>SignalFlow</span>
+              <span className="text-slate-700">/</span>
+              <span className="font-medium text-teal-300 uppercase tracking-wider">
                 {activeTab}
               </span>
               {isRefreshing && (
-                <span className="flex items-center gap-1 text-cyan-400 text-[11px] animate-pulse">
+                <span className="flex items-center gap-1 text-teal-400 text-[10px] ml-2">
                   <Loader2 className="w-3 h-3 animate-spin" />
-                  <span>Syncing with SQLite ledger...</span>
+                  <span>Syncing ledger...</span>
                 </span>
               )}
             </div>
 
             <button
+              type="button"
               onClick={() => loadData(true)}
               disabled={isRefreshing}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0d162a] border border-[#1b2a47] hover:border-slate-500 text-slate-300 font-medium transition-colors disabled:opacity-50"
+              className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.03] border border-white/[0.1] hover:border-teal-500/40 hover:text-white text-slate-300 font-medium text-[11px] transition-colors disabled:opacity-50 cursor-pointer"
               title="Sync latest records from backend"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-brand-teal' : ''}`} />
+              <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin text-teal-400' : ''}`} />
               <span>Sync Ledger</span>
             </button>
           </div>

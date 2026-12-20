@@ -13,6 +13,7 @@ import {
   AlertCircle,
   Loader2,
 } from 'lucide-react';
+import { PageHeader } from '../../components/ui';
 
 interface SettingsPageProps {
   config?: AppConfig;
@@ -87,17 +88,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      {/* Header */}
-      <div>
-        <h2 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
-          <Settings className="w-5 h-5 text-cyan-400" />
-          <span>System Configuration & Policy Settings</span>
-        </h2>
-        <p className="text-xs text-slate-400 mt-1">
-          Adjust runtime policy thresholds, inspect active model checkpoints, and manage financial RSS ingestion feeds.
-        </p>
-      </div>
+    <div className="space-y-6 max-w-4xl sf-fade-up">
+      {/* Editorial Header */}
+      <PageHeader
+        eyebrow="Runtime & Feeds"
+        title={
+          <>
+            <Settings className="w-5 h-5 text-teal-400" />
+            <span>System Configuration & Policy Settings</span>
+          </>
+        }
+        description="Adjust runtime policy thresholds, inspect active model checkpoints, and manage financial RSS ingestion feeds."
+      />
 
       {/* Model & Policy Settings Card */}
       <div className="bg-[#0a1120] border border-[#16233b] rounded-2xl p-6 shadow-card">

@@ -131,39 +131,39 @@ export const MarketIntelligencePage: React.FC<MarketIntelligencePageProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Intelligence Header Banner */}
-      <div className="bg-[#091122] border border-[#16243e] rounded-2xl p-5 shadow-xl space-y-4">
+    <div className="space-y-6 sf-fade-up">
+      {/* Top Intelligence Editorial Hero Banner */}
+      <div className="sf-hero-mesh rounded-2xl p-5 md:p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-gradient-to-br from-cyan-500/20 to-blue-600/20 border border-cyan-500/40 text-cyan-400 shrink-0">
-              <Radar className="w-6 h-6" />
+          <div className="flex items-center gap-3.5">
+            <div className="p-2.5 rounded-xl bg-teal-500/10 border border-teal-500/30 text-teal-300 shrink-0">
+              <Radar className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-xl md:text-2xl font-extrabold text-white tracking-tight">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="font-display text-xl md:text-2xl font-semibold text-white tracking-tight">
                   Market Intelligence
                 </h1>
-                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-bold">
+                <span className="text-[10px] font-mono uppercase tracking-[0.12em] px-2.5 py-0.5 rounded-full bg-teal-500/10 text-teal-300 border border-teal-500/25 font-medium">
                   Decider 2B • Gemini
                 </span>
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-400 mt-1">
                 AI-powered financial news analysis across fixed Metals/Forex and Dynamic Top-20 US Mega-Cap Equities.
               </p>
             </div>
           </div>
 
           {/* Quick Action Controls */}
-          <div className="flex items-center gap-2.5 self-end lg:self-auto">
+          <div className="flex items-center gap-2 self-end lg:self-auto">
             <button
               onClick={() => setShowAlertsModal(true)}
-              className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0e1a32] hover:bg-[#142548] border border-[#1f345c] text-white text-xs font-mono font-bold transition-all shadow-sm active:scale-95"
+              className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.12] text-white text-xs font-mono font-medium transition-colors cursor-pointer"
             >
-              <Bell className="w-3.5 h-3.5 text-cyan-400" />
+              <Bell className="w-3.5 h-3.5 text-teal-300" />
               <span>Alerts</span>
               {unreadAlertCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px]">
+                <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] sf-num">
                   {unreadAlertCount}
                 </span>
               )}
@@ -172,7 +172,7 @@ export const MarketIntelligencePage: React.FC<MarketIntelligencePageProps> = ({
             <button
               onClick={() => loadIntelligenceData()}
               disabled={isLoading}
-              className="p-2 rounded-xl bg-[#0e1a32] hover:bg-[#142548] border border-[#1f345c] text-slate-300 hover:text-white transition-all disabled:opacity-50"
+              className="p-2 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.12] text-slate-300 hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
               title="Refresh Intelligence Data"
             >
               <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-cyan-400' : ''}`} />

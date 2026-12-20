@@ -1,95 +1,100 @@
 import React from 'react';
 import type { AppHealth } from '../../types';
-import { Zap, ShieldCheck, Database, Radio, CheckCircle2, AlertCircle } from 'lucide-react';
+import { ShieldCheck, Database, Radio, CheckCircle2, AlertCircle, Menu } from 'lucide-react';
 
 interface HeaderProps {
   health?: AppHealth;
   isBackendConnected: boolean;
+  onToggleMobileMenu?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ health, isBackendConnected }) => {
+export const Header: React.FC<HeaderProps> = ({
+  health,
+  isBackendConnected,
+  onToggleMobileMenu,
+}) => {
   const geminiConfigured = health?.system_two.configured ?? false;
 
   return (
-    <header className="w-full bg-[#070c18] border-b border-[#16233b] px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-      {/* Brand & Subtitle */}
-      <div className="flex items-center gap-3.5">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 via-teal-500 to-cyan-500 flex items-center justify-center text-white shadow-lg shadow-emerald-500/20 shrink-0">
-          <Zap className="w-5 h-5 fill-white text-white" />
+    <header className="w-full bg-[#080a0e]/95 backdrop-blur-md border-b border-white/[0.07] px-4 md:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+      {/* Brand & Mobile Nav Trigger */}
+      <div className="flex items-center gap-3">
+        {onToggleMobileMenu && (
+          <button
+            type="button"
+            onClick={onToggleMobileMenu}
+            aria-label="Toggle navigation menu"
+            className="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] border border-white/[0.08] transition-colors cursor-pointer"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+        )}
+
+        <div className="w-8 h-8 rounded-lg bg-[#0d1419] border border-teal-500/40 flex items-center justify-center shrink-0">
+          <span className="w-2.5 h-2.5 rounded-sm bg-teal-400 rotate-45 shadow-[0_0_12px_rgba(45,212,191,0.6)]" />
         </div>
-        <div>
+
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+            <h1 className="font-display text-base md:text-lg font-semibold tracking-tight text-white">
               SignalFlow AI
             </h1>
-            <span className="text-[11px] font-mono uppercase bg-brand-teal/15 text-brand-teal border border-brand-teal/30 px-2 py-0.5 rounded-full font-semibold">
-              v2.0 React
+            <span className="text-[10px] font-mono uppercase tracking-wider bg-teal-500/10 text-teal-300 border border-teal-500/25 px-2 py-0.5 rounded-full font-medium">
+              v2.0
             </span>
           </div>
-          <p className="text-xs text-slate-400">
-            Real-Time Algorithmic Financial News Filter & Policy Gatekeeper
+          <p className="text-[11px] text-slate-400 hidden sm:block truncate">
+            Quantitative Market Intelligence &amp; Policy Gatekeeper
           </p>
         </div>
       </div>
 
-      {/* Integration Status Badges (VoiceWatch AI Style) */}
-      <div className="flex items-center gap-2.5 flex-wrap">
-        {/* Google Cloud Gemini */}
-        <div className="flex items-center gap-2 bg-[#0c1527] border border-[#1b2a47] rounded-lg px-3 py-1.5 text-xs">
+      {/* Minimal System Telemetry Strip */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="hidden md:flex items-center gap-1.5 bg-white/[0.025] border border-white/[0.08] rounded-full px-2.5 py-1 text-[11px]">
           <span
-            className={`w-2 h-2 rounded-full ${
-              geminiConfigured
-                ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
-                : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)]'
+            className={`w-1.5 h-1.5 rounded-full ${
+              geminiConfigured ? 'bg-emerald-400' : 'bg-amber-400'
             }`}
           />
-          <span className="font-semibold text-slate-200">Google Cloud</span>
-          <span className="text-slate-400 font-mono text-[11px]">
-            {health?.system_two.model || 'Gemini 3.5'}
+          <span className="text-slate-300 font-medium">Gemini</span>
+          <span className="text-slate-500 font-mono text-[10px]">
+            {health?.system_two.model || '3.5'}
           </span>
         </div>
 
-        {/* Strands Decider 2B */}
-        <div className="flex items-center gap-2 bg-[#0c1527] border border-[#1b2a47] rounded-lg px-3 py-1.5 text-xs">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-          <ShieldCheck className="w-3.5 h-3.5 text-brand-teal" />
-          <span className="font-semibold text-slate-200">Strands Decider 2B</span>
-          <span className="text-slate-400 font-mono text-[11px]">Local CPU</span>
+        <div className="hidden xl:flex items-center gap-1.5 bg-white/[0.025] border border-white/[0.08] rounded-full px-2.5 py-1 text-[11px]">
+          <ShieldCheck className="w-3 h-3 text-teal-400" />
+          <span className="text-slate-300 font-medium">Strands Decider 2B</span>
+          <span className="text-slate-500 font-mono text-[10px]">CPU</span>
         </div>
 
-        {/* SQLite DB */}
-        <div className="flex items-center gap-2 bg-[#0c1527] border border-[#1b2a47] rounded-lg px-3 py-1.5 text-xs">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-          <Database className="w-3.5 h-3.5 text-indigo-400" />
-          <span className="font-semibold text-slate-200">SQLite Audit</span>
-          <span className="text-slate-400 text-[11px]">Immutable</span>
+        <div className="hidden xl:flex items-center gap-1.5 bg-white/[0.025] border border-white/[0.08] rounded-full px-2.5 py-1 text-[11px]">
+          <Database className="w-3 h-3 text-slate-400" />
+          <span className="text-slate-300 font-medium">SQLite</span>
         </div>
 
-        {/* RSS Feeds */}
-        <div className="flex items-center gap-2 bg-[#0c1527] border border-[#1b2a47] rounded-lg px-3 py-1.5 text-xs">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-          <Radio className="w-3.5 h-3.5 text-cyan-400" />
-          <span className="font-semibold text-slate-200">Financial RSS</span>
-          <span className="text-slate-400 text-[11px]">Multi-Stream</span>
+        <div className="hidden sm:flex items-center gap-1.5 bg-white/[0.025] border border-white/[0.08] rounded-full px-2.5 py-1 text-[11px]">
+          <Radio className="w-3 h-3 text-cyan-400" />
+          <span className="text-slate-300 font-medium">RSS</span>
         </div>
 
-        {/* Backend Connection Indicator */}
         <div
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-mono font-medium ${
             isBackendConnected
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-              : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+              ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+              : 'bg-rose-500/10 border-rose-500/25 text-rose-300'
           }`}
           title={isBackendConnected ? 'Backend API Connected (:8008)' : 'Backend API Disconnected'}
         >
           {isBackendConnected ? (
             <>
-              <CheckCircle2 className="w-3.5 h-3.5" />
+              <CheckCircle2 className="w-3 h-3" />
               <span>API Live</span>
             </>
           ) : (
             <>
-              <AlertCircle className="w-3.5 h-3.5" />
+              <AlertCircle className="w-3 h-3" />
               <span>API Offline</span>
             </>
           )}

@@ -217,29 +217,29 @@ export const PricePredictionPage: React.FC = () => {
               </span>
             )}
           </div>
-          <h1 className="text-2xl font-bold text-white mt-1.5 tracking-tight flex items-center space-x-3">
-            <TrendingUp className="w-6 h-6 text-cyan-400" />
+          <h1 className="font-display text-2xl md:text-3xl font-semibold text-white mt-2 tracking-tight flex items-center space-x-3">
+            <TrendingUp className="w-6 h-6 text-teal-400" />
             <span>Forex Intelligence & Price Prediction Engine</span>
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-400 mt-1">
             Institutional forecasting combining decayed news sentiment signals, real-time market microstructure, and quantile regression intervals.
           </p>
         </div>
 
         {/* Controls: Clock, Refresh, Auto-refresh toggle */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-900/80 border border-slate-800 rounded-lg text-xs font-mono text-slate-300">
-            <Clock className="w-3.5 h-3.5 text-cyan-400" />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center space-x-1.5 px-3 py-1.5 bg-white/[0.03] border border-white/[0.1] rounded-full text-xs font-mono sf-num text-slate-300">
+            <Clock className="w-3.5 h-3.5 text-teal-400" />
             <span>{currentTimeUTC || 'UTC Sync'}</span>
           </div>
 
-          <div className="flex items-center space-x-2 bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-300">
+          <div className="flex items-center space-x-2 bg-white/[0.03] border border-white/[0.1] rounded-full px-3 py-1.5 text-xs text-slate-300">
             <label className="flex items-center space-x-2 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={autoRefresh}
                 onChange={(e) => setAutoRefresh(e.target.checked)}
-                className="rounded border-slate-700 bg-slate-800 text-cyan-500 focus:ring-0 focus:ring-offset-0 cursor-pointer"
+                className="rounded border-slate-700 bg-slate-900 text-teal-500 focus:ring-0 focus:ring-offset-0 cursor-pointer"
               />
               <span className="text-[11px] font-mono">Auto 30s</span>
             </label>
@@ -248,7 +248,7 @@ export const PricePredictionPage: React.FC = () => {
           <button
             onClick={handleManualRefresh}
             disabled={isLoadingForecast}
-            className="flex items-center space-x-2 px-3 py-1.5 bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/40 rounded-lg text-xs font-medium transition-all shadow-sm active:scale-95 disabled:opacity-50"
+            className="flex items-center space-x-2 px-3.5 py-1.5 bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/35 rounded-full text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoadingForecast ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
