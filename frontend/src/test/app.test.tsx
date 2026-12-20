@@ -120,11 +120,15 @@ describe('SignalFlow AI - Frontend Component Test Suite', () => {
 
     expect(screen.getByText('Dashboard')).toBeInTheDocument();
     expect(screen.getByText('Market Intelligence')).toBeInTheDocument();
+    expect(screen.getByText('News Stream')).toBeInTheDocument();
     expect(screen.getByText('Predictions')).toBeInTheDocument();
     expect(screen.getByText('Multi-Strategy Signals')).toBeInTheDocument();
     expect(screen.getByText('Trading Charts')).toBeInTheDocument();
     expect(screen.getByText('Paper Trading')).toBeInTheDocument();
     expect(screen.getByText('3')).toBeInTheDocument(); // Badge count
+
+    fireEvent.click(screen.getByText('News Stream'));
+    expect(onSelectTab).toHaveBeenCalledWith('news');
 
     fireEvent.click(screen.getByText('Predictions'));
     expect(onSelectTab).toHaveBeenCalledWith('prediction');

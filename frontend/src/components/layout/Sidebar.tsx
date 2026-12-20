@@ -9,6 +9,7 @@ import {
   Code2,
   Filter,
   LayoutDashboard,
+  Newspaper,
   PieChart,
   Radar,
   Radio,
@@ -22,6 +23,7 @@ import {
 export type NavTab =
   | 'overview'
   | 'intelligence'
+  | 'news'
   | 'prediction'
   | 'scanner'
   | 'charts'
@@ -35,7 +37,6 @@ export type NavTab =
   | 'journal'
   | 'settings'
   // Preserved internal legacy routes (accessible programmatically)
-  | 'news'
   | 'quant-labs'
   | 'analysis'
   | 'review'
@@ -81,6 +82,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           badge: unreadAlertCount > 0 ? unreadAlertCount : null,
           badgeColor: 'bg-rose-500/20 text-rose-400 border border-rose-500/30',
         },
+        { id: 'news', label: 'News Stream', icon: Newspaper, badge: null },
         { id: 'prediction', label: 'Predictions', icon: TrendingUp, badge: null },
         { id: 'scanner', label: 'Market Scanner', icon: Filter, badge: null },
         { id: 'charts', label: 'Trading Charts', icon: CandlestickChart, badge: null },
