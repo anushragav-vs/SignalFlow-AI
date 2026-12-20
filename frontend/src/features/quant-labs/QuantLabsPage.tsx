@@ -56,8 +56,16 @@ export type QuantLabTab =
 
 const QUANT_TIMEFRAMES: PredictionTimeframe[] = ['15m', '1h', '4h', '1D', '1W'];
 
-export const QuantLabsPage: React.FC = () => {
-  const [activeLab, setActiveLab] = useState<QuantLabTab>('research');
+interface QuantLabsPageProps {
+  initialLab?: QuantLabTab;
+}
+
+export const QuantLabsPage: React.FC<QuantLabsPageProps> = ({ initialLab = 'research' }) => {
+  const [activeLab, setActiveLab] = useState<QuantLabTab>(initialLab);
+
+  useEffect(() => {
+    setActiveLab(initialLab);
+  }, [initialLab]);
   const [universeInstruments, setUniverseInstruments] = useState<UniverseInstrument[]>(FIXED_NON_STOCK_INSTRUMENTS);
   const [symbol, setSymbol] = useState<string>('EURUSD');
   const [timeframe, setTimeframe] = useState<PredictionTimeframe>('15m');

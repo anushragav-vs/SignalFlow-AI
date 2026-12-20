@@ -110,7 +110,7 @@ describe('SignalFlow AI - Frontend Component Test Suite', () => {
     const onSelectTab = vi.fn();
     render(
       <Sidebar
-        activeTab="news"
+        activeTab="overview"
         onSelectTab={onSelectTab}
         pendingReviewCount={3}
         collapsed={false}
@@ -118,8 +118,10 @@ describe('SignalFlow AI - Frontend Component Test Suite', () => {
       />
     );
 
-    expect(screen.getByText('News Stream')).toBeInTheDocument();
-    expect(screen.getByText('Review Queue')).toBeInTheDocument();
+    expect(screen.getByText('Dashboard')).toBeInTheDocument();
+    expect(screen.getByText('Multi-Strategy Signals')).toBeInTheDocument();
+    expect(screen.getByText('Trading Charts')).toBeInTheDocument();
+    expect(screen.getByText('Paper Trading')).toBeInTheDocument();
     expect(screen.getByText('3')).toBeInTheDocument(); // Badge count
   });
 

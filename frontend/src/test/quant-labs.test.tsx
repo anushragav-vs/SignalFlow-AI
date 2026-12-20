@@ -322,21 +322,30 @@ describe('SignalFlow AI - Quant Labs Frontend Suite', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders QUANT LABS navigation entry in Sidebar cleanly', () => {
+  it('renders restructured quantitative trading navigation in Sidebar cleanly', () => {
     const onSelectTab = vi.fn();
     render(
       <Sidebar
-        activeTab="quant-labs"
+        activeTab="backtesting"
         onSelectTab={onSelectTab}
         pendingReviewCount={0}
         collapsed={false}
         onToggleCollapse={vi.fn()}
       />
     );
-    const btn = screen.getByText('QUANT LABS');
-    expect(btn).toBeInTheDocument();
-    fireEvent.click(btn);
-    expect(onSelectTab).toHaveBeenCalledWith('quant-labs');
+    expect(screen.getByText('Market Overview')).toBeInTheDocument();
+    expect(screen.getByText('Trading')).toBeInTheDocument();
+    expect(screen.getByText('Performance')).toBeInTheDocument();
+    expect(screen.getByText('Configuration')).toBeInTheDocument();
+    expect(screen.getByText('Market Scanner')).toBeInTheDocument();
+    expect(screen.getByText('Trading Charts')).toBeInTheDocument();
+    expect(screen.getByText('Strategy Builder')).toBeInTheDocument();
+    expect(screen.getByText('Paper Trading')).toBeInTheDocument();
+    expect(screen.getByText('Positions & Risk')).toBeInTheDocument();
+    expect(screen.getByText('Trading Journal')).toBeInTheDocument();
+    const btBtn = screen.getByText('Backtesting Lab');
+    fireEvent.click(btBtn);
+    expect(onSelectTab).toHaveBeenCalledWith('backtesting');
   });
 
   it('mounts QuantLabsPage and navigates Research, Performance, and Validation Labs', async () => {
