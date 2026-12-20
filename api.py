@@ -1838,6 +1838,22 @@ def post_portfolio_analyze(req: PortfolioConfigRequest = PortfolioConfigRequest(
         raise HTTPException(status_code=400, detail=str(e))
 
 
+# -----------------------------------------------------------------------------
+# Quantitative Trading Platform (Charts, Scanner, Strategy Builder, Paper, Signals, Journal)
+# -----------------------------------------------------------------------------
+from src.trading_platform.router import create_trading_platform_router
+from src.trading_platform.service import TradingPlatformService
+
+trading_platform_service = TradingPlatformService(
+    candle_store=prediction_service.data_manager.store,
+    registry=market_universe_registry,
+    regime_service=market_regime_service,
+    backtest_service=backtest_service,
+    db_path=config.sqlite_db_path,
+)
+app.include_router(create_trading_platform_router(trading_platform_service))
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("api:app", host="0.0.0.0", port=8008, reload=False)
