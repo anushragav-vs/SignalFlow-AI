@@ -11,7 +11,6 @@ import {
   AlertCircle,
   X,
 } from 'lucide-react';
-import { PageHeader } from '../../components/ui';
 
 interface ReviewQueuePageProps {
   pendingItems: Signal[];
@@ -80,18 +79,18 @@ export const ReviewQueuePage: React.FC<ReviewQueuePageProps> = ({
   };
 
   return (
-    <div className="space-y-6 sf-fade-up">
-      {/* Editorial Header */}
-      <PageHeader
-        eyebrow="Governance & Oversight"
-        title={
-          <>
-            <ShieldAlert className="w-5 h-5 text-amber-400" />
-            <span>Human-in-the-Loop Review Queue</span>
-          </>
-        }
-        description="Low-confidence signals (< 0.80 threshold) and policy edge cases are safely held here for supervisor oversight. Actions update the audit ledger while strictly preserving the original Strands Decider model output."
-      />
+    <div className="space-y-6">
+      {/* Header */}
+      <div>
+        <div className="flex items-center gap-2">
+          <ShieldAlert className="w-5 h-5 text-amber-400" />
+          <h2 className="text-xl font-bold text-white tracking-tight">Human-in-the-Loop Review Queue</h2>
+        </div>
+        <p className="text-xs text-slate-400 mt-1">
+          Low-confidence signals (&lt; 0.80 threshold) and policy edge cases are safely held here for supervisor
+          oversight. Actions update the audit ledger while strictly preserving the original Strands Decider model output.
+        </p>
+      </div>
 
       {/* Styled Feedback Notification Banner */}
       {notification && (

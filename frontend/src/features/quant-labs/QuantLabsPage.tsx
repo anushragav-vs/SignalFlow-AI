@@ -658,47 +658,46 @@ export const QuantLabsPage: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-6 pb-10 sf-fade-up">
-      {/* Editorial Hero Header */}
-      <div className="sf-hero-mesh rounded-2xl p-5 md:p-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+    <div className="space-y-6 pb-10 animate-fade-in">
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-800">
         <div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-[0.14em] bg-teal-500/10 text-teal-300 border border-teal-500/25">
-            <span className="w-1.5 h-1.5 rounded-full bg-teal-400" />
+          <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase tracking-wider bg-cyan-950/70 text-cyan-300 border border-cyan-800/50">
             Quant Labs Suite • Reproducible Research & Integrity Verification
           </span>
-          <h1 className="font-display text-2xl md:text-3xl font-semibold text-white mt-2 flex items-center gap-2.5">
-            <FlaskConical className="w-6 h-6 text-teal-400" />
+          <h1 className="text-2xl font-bold text-white mt-1.5 flex items-center gap-2.5">
+            <FlaskConical className="w-6 h-6 text-cyan-400" />
             <span>Quantitative Research, Performance & Validation Suite</span>
           </h1>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl">
+          <p className="text-xs text-slate-400 mt-0.5">
             Controlled experiment comparison, monotonic hardware telemetry, and non-destructive validation audits.
           </p>
         </div>
 
         {/* Instrument / Timeframe Selectors */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <select
             aria-label="Quant Labs Instrument"
             value={symbol}
             onChange={(e) => setSymbol(e.target.value)}
-            className="px-3 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.12] hover:border-teal-500/40 text-xs font-mono text-white focus:outline-none cursor-pointer transition-colors"
+            className="px-3 py-1.5 rounded-lg bg-[#0d1627] border border-[#16233b] hover:border-slate-600 text-xs font-mono text-white focus:outline-none focus:border-cyan-500 cursor-pointer transition-colors duration-150"
           >
             {universeInstruments.map((inst) => (
-              <option key={inst.symbol} value={inst.symbol} className="bg-[#0c1015] text-white">
+              <option key={inst.symbol} value={inst.symbol}>
                 {inst.symbol} — {inst.company_name || inst.display_name} ({inst.asset_class})
               </option>
             ))}
           </select>
 
-          <div className="flex items-center gap-0.5 bg-white/[0.03] border border-white/[0.1] rounded-full p-0.5">
+          <div className="flex items-center gap-1 bg-[#0d1627] border border-[#16233b] rounded-lg p-0.5">
             {QUANT_TIMEFRAMES.map((tf) => (
               <button
                 key={tf}
                 onClick={() => setTimeframe(tf)}
-                className={`px-2.5 py-1 rounded-full text-xs font-mono sf-num font-medium transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded text-xs font-mono font-semibold transition-all duration-150 cursor-pointer ${
                   timeframe === tf
-                    ? 'bg-teal-500/20 text-teal-200 border border-teal-500/35'
-                    : 'text-slate-400 hover:text-white border border-transparent'
+                    ? 'bg-cyan-600 text-white'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
                 }`}
               >
                 {tf}
@@ -709,7 +708,7 @@ export const QuantLabsPage: React.FC = () => {
           <button
             onClick={loadLabData}
             disabled={isLoading}
-            className="px-3.5 py-1.5 rounded-full bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/35 text-teal-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            className="px-3 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/40 text-cyan-300 text-xs font-medium flex items-center gap-1.5 transition-all duration-150 cursor-pointer active:scale-95 disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -717,8 +716,8 @@ export const QuantLabsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Sub-navigation across the 7 Quant Labs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-2.5">
+      {/* Sub-navigation across the Labs */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
         {labs.map((lab) => {
           const Icon = lab.icon;
           const isActive = activeLab === lab.id;
@@ -726,22 +725,19 @@ export const QuantLabsPage: React.FC = () => {
             <button
               key={lab.id}
               onClick={() => setActiveLab(lab.id)}
-              className={`relative p-3 rounded-xl border text-left transition-all duration-150 flex items-center justify-between gap-2 cursor-pointer ${
+              className={`p-3.5 rounded-xl border text-left transition-all duration-150 flex items-center justify-between cursor-pointer focus:outline-none focus:ring-1 focus:ring-cyan-500/40 ${
                 isActive
-                  ? 'bg-white/[0.06] border-teal-500/50 text-white'
-                  : 'bg-[#0c1015] border-white/[0.08] hover:border-white/[0.18] hover:bg-white/[0.03] text-slate-300'
+                  ? 'bg-cyan-950/35 border-cyan-500/70 shadow-sm'
+                  : 'bg-[#090f1d] border-[#16233b] hover:border-slate-600 hover:bg-[#0d1627]'
               }`}
             >
-              {isActive && (
-                <span className="absolute left-3 right-3 bottom-0 h-[2px] rounded-full bg-teal-400" />
-              )}
-              <div className="flex items-center gap-2 min-w-0">
-                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-teal-400' : 'text-slate-500'}`} />
-                <span className={`text-xs font-semibold truncate ${isActive ? 'text-white' : 'text-slate-300'}`}>
+              <div className="flex items-center gap-2.5">
+                <Icon className={`w-4 h-4 ${isActive ? 'text-cyan-400' : 'text-slate-400'}`} />
+                <span className={`text-sm font-bold ${isActive ? 'text-white' : 'text-slate-300'}`}>
                   {lab.label}
                 </span>
               </div>
-              <span className="text-[9px] font-mono sf-num px-1.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-slate-400 shrink-0">
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
                 {lab.badge}
               </span>
             </button>

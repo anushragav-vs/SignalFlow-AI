@@ -25,7 +25,6 @@ import {
   Cell,
   Legend,
 } from 'recharts';
-import { MetricCard, PageHeader } from '../../components/ui';
 
 interface OverviewPageProps {
   kpis: KPIs;
@@ -48,47 +47,66 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ kpis, signals }) => 
   ];
 
   return (
-    <div className="space-y-6 sf-fade-up">
-      {/* Editorial Hero Header */}
-      <PageHeader
-        eyebrow="Operational Telemetry"
-        title="Overview Dashboard"
-        description="Real-time System One (Strands Decider 2B) and System Two (Google Gemini) operational metrics."
-      />
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div>
+        <h2 className="text-xl font-bold text-white tracking-tight">Overview Dashboard</h2>
+        <p className="text-xs text-slate-400 mt-1">
+          Real-time System One (Strands Decider 2B) and System Two (Google Gemini) operational metrics.
+        </p>
+      </div>
 
-      {/* Crisp Editorial Alabaster KPI Band (4-column grid) */}
+      {/* KPI Stat Cards (4-column grid) */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <MetricCard
-          variant="light"
-          label="Total Received"
-          value={kpis.total_received}
-          subtext={`${kpis.unique_processed} unique normalized headlines`}
-          icon={<Inbox className="w-4 h-4" />}
-        />
-        <MetricCard
-          variant="light"
-          label="Calls Avoided"
-          value={`${kpis.cloud_calls_avoided_pct}%`}
-          tone="positive"
-          subtext={`${kpis.cloud_calls_avoided_count} items kept off cloud`}
-          icon={<ShieldCheck className="w-4 h-4" />}
-        />
-        <MetricCard
-          variant="light"
-          label="Sent to Gemini"
-          value={kpis.sent_to_gemini}
-          tone="teal"
-          subtext={`${kpis.successful_analyses} successful dossiers`}
-          icon={<Sparkles className="w-4 h-4" />}
-        />
-        <MetricCard
-          variant="light"
-          label="Cloud Spend"
-          value={`$${kpis.total_cloud_spend_usd.toFixed(5)}`}
-          tone="warning"
-          subtext="Exact token usage billing"
-          icon={<DollarSign className="w-4 h-4" />}
-        />
+        {/* Total Headlines */}
+        <div className="bg-[#0a1120] border border-[#16233b] rounded-2xl p-4 shadow-card">
+          <div className="flex items-center justify-between text-slate-400 mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider">Total Received</span>
+            <Inbox className="w-4 h-4 text-blue-400" />
+          </div>
+          <div className="text-2xl font-black text-white font-mono">{kpis.total_received}</div>
+          <div className="text-[11px] text-slate-500 mt-1">
+            {kpis.unique_processed} unique normalized headlines
+          </div>
+        </div>
+
+        {/* Cloud Calls Avoided */}
+        <div className="bg-[#0a1120] border border-[#16233b] rounded-2xl p-4 shadow-card">
+          <div className="flex items-center justify-between text-slate-400 mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider">Calls Avoided</span>
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+          </div>
+          <div className="text-2xl font-black text-emerald-400 font-mono glow-green-text">
+            {kpis.cloud_calls_avoided_pct}%
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1">
+            {kpis.cloud_calls_avoided_count} items kept off cloud
+          </div>
+        </div>
+
+        {/* Gemini Analyses */}
+        <div className="bg-[#0a1120] border border-[#16233b] rounded-2xl p-4 shadow-card">
+          <div className="flex items-center justify-between text-slate-400 mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider">Sent to Gemini</span>
+            <Sparkles className="w-4 h-4 text-cyan-400" />
+          </div>
+          <div className="text-2xl font-black text-cyan-400 font-mono">{kpis.sent_to_gemini}</div>
+          <div className="text-[11px] text-slate-500 mt-1">
+            {kpis.successful_analyses} successful dossiers
+          </div>
+        </div>
+
+        {/* Cloud Spend */}
+        <div className="bg-[#0a1120] border border-[#16233b] rounded-2xl p-4 shadow-card">
+          <div className="flex items-center justify-between text-slate-400 mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider">Cloud Spend</span>
+            <DollarSign className="w-4 h-4 text-amber-400" />
+          </div>
+          <div className="text-2xl font-black text-amber-400 font-mono">
+            ${kpis.total_cloud_spend_usd.toFixed(5)}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1">Exact token usage billing</div>
+        </div>
       </div>
 
       {/* Second Row Stats */}
